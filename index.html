@@ -452,7 +452,7 @@
       if (tracks.length === 0) throw new Error('재생 가능한 피아노 음표가 없는 MIDI 파일입니다.');
 
       const maxBeat = Math.max(...tracks.flatMap(tr => tr.notes.map(n => n.beat + n.durationBeats)));
-      const totalBars = Math.max(4, Math.ceil(maxBeat / timeSigNum));
+      const totalBars = Math.max(4, Math.ceil(maxBeat / (timeSigNum * (4 / timeSigDen))));
 
       return {
         baseKey: 'C',
@@ -838,7 +838,7 @@
 
     function scheduleSongOnTransport() {
       clearTransportEvents();
-      const beatsPerBar = currentSong.timeSigNum || 4;
+      const beatsPerBar = currentSong.timeSigNum || 4; const quarterNotesPerBeat = 4 / (currentSong.timeSigDen || 4);
       const totalBeats = currentSong.totalBars * beatsPerBar;
       const beatSec = 60 / currentBpm;
 
@@ -871,7 +871,7 @@
       for (let b = 0; b < totalBeats; b++) {
         const barNum = Math.floor(b / beatsPerBar) + 1;
         const beatInBar = (b % beatsPerBar) + 1;
-        const ticks = Math.round(b * Tone.Transport.PPQ);
+        const ticks = Math.round(b * quarterNotesPerBeat * Tone.Transport.PPQ);
 
         const id = Tone.Transport.schedule((time) => {
           const isLastBeat = (beatInBar === beatsPerBar);
@@ -924,16 +924,16 @@
     }
 
     function applyLoopToTransport() {
-      const beatsPerBar = currentSong.timeSigNum || 4;
+      const beatsPerBar = currentSong.timeSigNum || 4; const quarterNotesPerBeat = 4 / (currentSong.timeSigDen || 4);
       Tone.Transport.loop = true;
       if (loopEnabled) {
-        const startTicks = Math.round((loopStartBar - 1) * beatsPerBar * Tone.Transport.PPQ);
-        const endTicks = Math.round(loopEndBar * beatsPerBar * Tone.Transport.PPQ);
+        const startTicks = Math.round((loopStartBar - 1) * beatsPerBar * quarterNotesPerBeat * Tone.Transport.PPQ);
+        const endTicks = Math.round(loopEndBar * beatsPerBar * quarterNotesPerBeat * Tone.Transport.PPQ);
         Tone.Transport.loopStart = `${startTicks}i`;
         Tone.Transport.loopEnd = `${endTicks}i`;
       } else {
         Tone.Transport.loopStart = '0i';
-        Tone.Transport.loopEnd = `${Math.round(currentSong.totalBars * beatsPerBar * Tone.Transport.PPQ)}i`;
+        Tone.Transport.loopEnd = `${Math.round(currentSong.totalBars * beatsPerBar * quarterNotesPerBeat * Tone.Transport.PPQ)}i`;
       }
     }
 
@@ -955,8 +955,8 @@
     }
 
     function jumpToBar(barNum) {
-      const beatsPerBar = currentSong.timeSigNum || 4;
-      const ticks = Math.round((barNum - 1) * beatsPerBar * Tone.Transport.PPQ);
+      const beatsPerBar = currentSong.timeSigNum || 4; const quarterNotesPerBeat = 4 / (currentSong.timeSigDen || 4);
+      const ticks = Math.round((barNum - 1) * beatsPerBar * quarterNotesPerBeat * Tone.Transport.PPQ);
       Tone.Transport.ticks = ticks;
       currentBar = barNum;
       currentBeatInBar = 1;
