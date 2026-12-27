@@ -1,0 +1,1417 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>청년회 MIDI 그랜드 피아노 라이브 반주기</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
+    body {
+      font-family: 'Noto Sans KR', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #0b1120;
+      color: #f1f5f9;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      backdrop-filter: blur(12px);
+    }
+    .cue-btn, .bar-cell {
+      transition: transform 0.08s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .cue-btn:active, .bar-cell:active {
+      transform: scale(0.96);
+    }
+    @keyframes cueBlink {
+      0%, 100% { border-color: rgba(245, 158, 11, 0.95); box-shadow: 0 0 12px rgba(245, 158, 11, 0.4); }
+      50% { border-color: rgba(245, 158, 11, 0.3); box-shadow: 0 0 0 rgba(245, 158, 11, 0); }
+    }
+    .cue-active {
+      animation: cueBlink 0.9s infinite;
+    }
+    @keyframes padPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.45); }
+      50% { box-shadow: 0 0 0 10px rgba(99, 102, 241, 0); }
+    }
+    .pad-glow {
+      animation: padPulse 2.4s infinite;
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.3); border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col overflow-x-hidden selection:bg-amber-500/30">
+
+  <!-- Top Header -->
+  <header class="sticky top-0 z-30 glass-panel border-b border-slate-800/80 px-3 sm:px-5 py-2.5">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 flex-wrap">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center shadow-lg shadow-amber-500/20">
+            <i data-lucide="piano" class="w-4 h-4 text-slate-950"></i>
+          </div>
+          <div class="leading-tight">
+            <div class="flex items-center gap-2">
+              <h1 class="text-sm sm:text-base font-bold text-white tracking-tight">청년회 MIDI 라이브 반주기</h1>
+              <span id="audioStatusBadge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                그랜드 피아노 로딩 중...
+              </span>
+            </div>
+            <p class="text-[11px] text-slate-400 hidden sm:block">Tone.Transport 정밀 박자 · Salamander 그랜드 피아노 · MIDI 실시간 지휘</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <select id="presetSelect" aria-label="기본 내장 편곡 선택" class="bg-slate-800/90 border border-slate-700 text-slate-100 text-xs sm:text-sm rounded-lg px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-amber-500/60 max-w-[200px] sm:max-w-[240px]">
+            <option value="amazing-grace">나 같은 죄인 살리신 (16마디 정식 편곡)</option>
+            <option value="how-great">주 하나님 지으신 모든 세계 (16마디 편곡)</option>
+          </select>
+          <label for="midiFileInput" class="cursor-pointer inline-flex items-center gap-1.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg transition">
+            <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+            <span>MIDI 열기</span>
+          </label>
+          <input id="midiFileInput" type="file" accept=".mid,.midi" class="hidden" />
+        </div>
+      </div>
+
+      <!-- Key, Tempo, Master Vol, Stop -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="flex items-center bg-slate-900/90 border border-slate-700/80 rounded-lg p-0.5">
+          <button id="keyDownBtn" type="button" class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-slate-800 text-slate-300 text-sm font-bold" aria-label="키 내리기">-</button>
+          <div class="px-2 text-center min-w-[56px]">
+            <span class="block text-[9px] uppercase tracking-wider text-slate-400 leading-none">KEY</span>
+            <span id="keyDisplay" class="text-xs sm:text-sm font-bold text-amber-400 leading-tight">G (0)</span>
+          </div>
+          <button id="keyUpBtn" type="button" class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-slate-800 text-slate-300 text-sm font-bold" aria-label="키 올리기">+</button>
+        </div>
+
+        <div class="flex items-center bg-slate-900/90 border border-slate-700/80 rounded-lg p-0.5">
+          <button id="bpmDownBtn" type="button" class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-slate-800 text-slate-300 text-sm font-bold" aria-label="템포 느리게">-</button>
+          <div class="px-2 text-center min-w-[52px]">
+            <span class="block text-[9px] uppercase tracking-wider text-slate-400 leading-none">BPM</span>
+            <span id="bpmDisplay" class="text-xs sm:text-sm font-bold text-sky-400 leading-tight">72</span>
+          </div>
+          <button id="bpmUpBtn" type="button" class="w-7 h-7 flex items-center justify-center rounded-md hover:bg-slate-800 text-slate-300 text-sm font-bold" aria-label="템포 빠르게">+</button>
+        </div>
+
+        <div class="hidden lg:flex items-center gap-1.5 bg-slate-900/80 border border-slate-700/80 rounded-lg px-2.5 py-1.5">
+          <i data-lucide="volume-2" class="w-3.5 h-3.5 text-slate-400"></i>
+          <input id="masterVolSlider" type="range" min="0" max="100" value="85" class="w-16 accent-amber-500 cursor-pointer" aria-label="전체 음량" />
+        </div>
+
+        <button id="panicStopBtn" type="button" class="inline-flex items-center gap-1.5 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+          <i data-lucide="square" class="w-3.5 h-3.5 fill-current"></i>
+          <span>전체 정지</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Live Cue Bar -->
+  <div class="max-w-7xl w-full mx-auto px-3 sm:px-5 pt-3">
+    <div class="glass-panel rounded-2xl p-3 border-amber-500/25">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <span class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+          <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+          실시간 라이브 연출 예약 (재생 중 눌러두면 현재 마디 끝에 신호를 주고 자동 실행)
+        </span>
+        <span id="cueStatusBadge" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
+          예약된 연출 없음
+        </span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <button id="cueKeyHalfBtn" type="button" class="cue-btn flex items-center gap-2 px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-left">
+          <span class="text-base">⬆️</span>
+          <div class="leading-tight min-w-0">
+            <span class="block text-xs font-bold text-amber-200 truncate">키업 예약 (+반음)</span>
+            <span class="block text-[10px] text-amber-300/75 truncate">마디 끝 전조 신호 후 상승</span>
+          </div>
+        </button>
+
+        <button id="cueKeyWholeBtn" type="button" class="cue-btn flex items-center gap-2 px-3 py-2 rounded-xl bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/40 text-left">
+          <span class="text-base">🚀</span>
+          <div class="leading-tight min-w-0">
+            <span class="block text-xs font-bold text-orange-200 truncate">키업 예약 (+온음)</span>
+            <span class="block text-[10px] text-orange-300/75 truncate">후렴 고조 · 힘있게 상승</span>
+          </div>
+        </button>
+
+        <button id="cuePrayerBtn" type="button" class="cue-btn flex items-center gap-2 px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-left">
+          <span class="text-base">🙏</span>
+          <div class="leading-tight min-w-0">
+            <span class="block text-xs font-bold text-indigo-200 truncate">기도 · 멘트 전환</span>
+            <span class="block text-[10px] text-indigo-300/75 truncate">패드 ON + 잔잔한 피아노 루프</span>
+          </div>
+        </button>
+
+        <button id="cueEndingBtn" type="button" class="cue-btn flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-left">
+          <span class="text-base">🕊️</span>
+          <div class="leading-tight min-w-0">
+            <span class="block text-xs font-bold text-emerald-200 truncate">자연스러운 엔딩</span>
+            <span class="block text-[10px] text-emerald-300/75 truncate">마디 끝 느려지며 마무리</span>
+          </div>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main 2-Column Dashboard -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-3 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- LEFT: MIDI Dropzone, Transport & Interactive Measure Grid (7 cols) -->
+    <section class="lg:col-span-7 flex flex-col gap-3">
+      <!-- Transport + Progress -->
+      <div class="glass-panel rounded-2xl p-4 flex flex-col gap-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2">
+            <button id="playPauseBtn" type="button" class="inline-flex items-center gap-2 bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm px-4 py-2 rounded-xl shadow-lg shadow-amber-500/20 transition">
+              <i data-lucide="play" class="w-4 h-4 fill-current"></i>
+              <span id="playPauseText">반주 시작</span>
+            </button>
+            <button id="restartBtn" type="button" class="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              <span>처음으로</span>
+            </button>
+          </div>
+
+          <div class="flex items-center gap-3">
+            <div class="text-right">
+              <span class="block text-[10px] text-slate-400">현재 마디 / 박자</span>
+              <span id="positionDisplay" class="text-sm font-extrabold text-amber-400 font-mono">1마디 · 1박</span>
+            </div>
+            <div class="bg-slate-900/90 border border-slate-700/80 rounded-xl px-3 py-1 text-center min-w-[72px]">
+              <span class="block text-[9px] text-slate-400">박자표</span>
+              <span id="timeSigDisplay" class="text-xs font-bold text-sky-300">3/4</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Song Title & Drop Hint -->
+        <div id="dropZone" class="rounded-xl border border-dashed border-slate-700 bg-slate-900/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 transition">
+          <div class="min-w-0">
+            <p id="songTitleLabel" class="text-sm font-bold text-white truncate">나 같은 죄인 살리신 (16마디 정식 편곡)</p>
+            <p id="songStatsLabel" class="text-[11px] text-slate-400">총 16마디 · 오른손 멜로디 + 왼손 반주 · .mid 파일을 여기에 끌어다 놓을 수 있습니다</p>
+          </div>
+          <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700">
+            <input id="melodyToggleCheck" type="checkbox" checked class="accent-amber-500 rounded" />
+            <span>멜로디 가이드 포함</span>
+          </label>
+        </div>
+
+        <!-- Interactive Measure Timeline & A-B Loop Controls -->
+        <div>
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <span class="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+              <i data-lucide="repeat" class="w-3.5 h-3.5 text-amber-400"></i>
+              마디 클릭으로 즉시 이동 · 구간 반복 설정
+            </span>
+            <div class="flex items-center gap-1.5 text-xs">
+              <button id="loopToggleBtn" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold transition" aria-pressed="false">
+                구간 반복 OFF
+              </button>
+              <select id="loopRangeSelect" aria-label="반복 구간 선택" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">
+              </select>
+            </div>
+          </div>
+
+          <div id="measureGrid" class="grid grid-cols-4 sm:grid-cols-8 gap-1.5 max-h-[220px] overflow-y-auto custom-scroll pr-1">
+          </div>
+        </div>
+      </div>
+
+      <!-- Current Lyrics / Cue Display Card -->
+      <div class="glass-panel rounded-2xl p-4 flex-1 flex flex-col justify-between min-h-[140px]">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold text-slate-400">현재 구간 가사 · 진행 가이드</span>
+          <span id="sectionNamePill" class="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">1절</span>
+        </div>
+        <div class="py-2 text-center">
+          <p id="currentLyricLine" class="text-lg sm:text-2xl font-bold text-white tracking-tight">나 같은 죄인 살리신</p>
+          <p id="nextLyricLine" class="text-xs sm:text-sm text-slate-400 mt-1">다음: 주 은혜 놀라워</p>
+        </div>
+        <div class="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mt-2">
+          <div id="songProgressBar" class="h-full bg-gradient-to-r from-amber-500 to-sky-400 w-0 transition-all duration-150"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: Touch Dynamics, Worship Pad & MIDI Tracks (5 cols) -->
+    <section class="lg:col-span-5 flex flex-col gap-3">
+
+      <!-- 1. Dynamics 3-Stage Touch -->
+      <div class="glass-panel rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+            <i data-lucide="sliders" class="w-3.5 h-3.5 text-amber-400"></i>
+            분위기 · 피아노 터치 3단계
+          </h2>
+          <span id="dynamicsLabel" class="text-[11px] text-amber-300 font-medium">부드러운 예배 반주</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <button type="button" data-dyn="1" class="dyn-btn flex flex-col items-center p-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 hover:bg-slate-800 transition">
+            <span class="text-lg">🕊️</span>
+            <span class="text-xs font-bold text-slate-100 mt-0.5">1. 잔잔하게</span>
+            <span class="text-[10px] text-slate-400">여린 터치 · 리버브</span>
+          </button>
+          <button type="button" data-dyn="2" class="dyn-btn flex flex-col items-center p-2.5 rounded-xl border border-amber-500 bg-amber-500/15 transition">
+            <span class="text-lg">🎹</span>
+            <span class="text-xs font-bold text-amber-300 mt-0.5">2. 부드럽게</span>
+            <span class="text-[10px] text-amber-200/80">표준 그랜드</span>
+          </button>
+          <button type="button" data-dyn="3" class="dyn-btn flex flex-col items-center p-2.5 rounded-xl border border-slate-700/80 bg-slate-900/70 hover:bg-slate-800 transition">
+            <span class="text-lg">🔥</span>
+            <span class="text-xs font-bold text-slate-100 mt-0.5">3. 힘있게</span>
+            <span class="text-[10px] text-slate-400">강한 어택 · 베이스+</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 2. Worship Pad & Prayer Loop -->
+      <div class="glass-panel rounded-2xl p-4 border-indigo-500/30">
+        <div class="flex items-center justify-between mb-2.5">
+          <div>
+            <h2 class="text-xs font-bold uppercase tracking-wider text-indigo-300 flex items-center gap-1.5">
+              <i data-lucide="sparkles" class="w-3.5 h-3.5 text-indigo-400"></i>
+              기도용 워십 패드 (현재 키 자동 연동)
+            </h2>
+            <p class="text-[11px] text-slate-400 mt-0.5">찬양 끝나고 기도·나눔 시간에 <span id="padKeyText" class="text-indigo-300 font-bold">G</span>키 배경음 유지</p>
+          </div>
+          <span id="padStatusBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">OFF</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 mb-3">
+          <button id="worshipPadBtn" type="button" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-200 font-bold text-xs sm:text-sm transition">
+            <i data-lucide="waves" class="w-4 h-4"></i>
+            <span id="worshipPadBtnText">워십 패드 켜기</span>
+          </button>
+          <button id="prayerLoopBtn" type="button" class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-slate-800/90 hover:bg-slate-700 border border-slate-700 text-slate-200 font-bold text-xs sm:text-sm transition">
+            <i data-lucide="heart-handshake" class="w-4 h-4 text-rose-400"></i>
+            <span id="prayerLoopBtnText">기도 피아노 루프</span>
+          </button>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <span class="text-[11px] text-slate-400 whitespace-nowrap">패드 음량</span>
+          <input id="padVolSlider" type="range" min="0" max="100" value="55" class="flex-1 accent-indigo-500 cursor-pointer" aria-label="워십 패드 음량" />
+          <span id="padVolText" class="text-[11px] text-slate-300 w-8 text-right">55%</span>
+        </div>
+      </div>
+
+      <!-- 3. MIDI Tracks Inspector / Mixer -->
+      <div class="glass-panel rounded-2xl p-4 flex-1 flex flex-col">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+            <i data-lucide="list-music" class="w-3.5 h-3.5 text-emerald-400"></i>
+            MIDI 트랙 제어 (파트별 ON/OFF)
+          </h2>
+          <span id="trackCountLabel" class="text-[11px] text-slate-400">2개 트랙</span>
+        </div>
+        <div id="trackListContainer" class="space-y-2 overflow-y-auto custom-scroll flex-1 max-h-[180px]">
+        </div>
+        <p class="text-[10px] text-slate-500 mt-3 text-center">
+          단축키: <kbd class="px-1 py-0.5 bg-slate-800 rounded text-slate-300">Space</kbd> 재생/정지 · <kbd class="px-1 py-0.5 bg-slate-800 rounded text-slate-300">K</kbd> 키업(+온음) 예약 · <kbd class="px-1 py-0.5 bg-slate-800 rounded text-slate-300">P</kbd> 워십 패드 · <kbd class="px-1 py-0.5 bg-slate-800 rounded text-slate-300">L</kbd> 구간 반복
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Toast -->
+  <div id="toastEl" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-opacity duration-200 bg-slate-900 border border-amber-500/50 text-amber-200 text-xs sm:text-sm font-medium px-4 py-2 rounded-full shadow-xl">
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. Minimal Zero-Dependency Standard MIDI File (.mid) Parser
+    // =========================================================
+    function parseStandardMidi(arrayBuffer) {
+      const view = new DataView(arrayBuffer);
+      let pos = 0;
+
+      function readStr(len) {
+        let s = '';
+        for (let i = 0; i < len; i++) s += String.fromCharCode(view.getUint8(pos++));
+        return s;
+      }
+      function readUint32() { const v = view.getUint32(pos); pos += 4; return v; }
+      function readUint16() { const v = view.getUint16(pos); pos += 2; return v; }
+      function readUint8() { return view.getUint8(pos++); }
+      function readVarLen() {
+        let val = 0;
+        for (let i = 0; i < 4; i++) {
+          const b = readUint8();
+          val = (val << 7) | (b & 0x7f);
+          if (!(b & 0x80)) break;
+        }
+        return val;
+      }
+
+      const headerId = readStr(4);
+      if (headerId !== 'MThd') throw new Error('유효한 MIDI(.mid) 파일이 아닙니다.');
+      const headerLen = readUint32();
+      const format = readUint16();
+      const numTracks = readUint16();
+      const ticksPerBeat = readUint16();
+      pos += Math.max(0, headerLen - 6);
+
+      let bpm = 76;
+      let timeSigNum = 4;
+      let timeSigDen = 4;
+      const tracks = [];
+
+      for (let t = 0; t < numTracks && pos < view.byteLength; t++) {
+        const chunkId = readStr(4);
+        const chunkLen = readUint32();
+        const endPos = Math.min(view.byteLength, pos + chunkLen);
+        if (chunkId !== 'MTrk') { pos = endPos; continue; }
+
+        let absTick = 0;
+        let runningStatus = 0;
+        let trackName = `트랙 ${t + 1}`;
+        const activeNotes = new Map();
+        const notes = [];
+
+        while (pos < endPos) {
+          const delta = readVarLen();
+          absTick += delta;
+          if (pos >= endPos) break;
+
+          let status = readUint8();
+          if (status < 0x80) {
+            pos--;
+            status = runningStatus;
+          } else if (status < 0xf0) {
+            runningStatus = status;
+          }
+
+          const type = status & 0xf0;
+          const ch = status & 0x0f;
+
+          if (status === 0xff) {
+            const metaType = readUint8();
+            const len = readVarLen();
+            const metaEnd = pos + len;
+            if (metaType === 0x03) {
+              trackName = readStr(len).replace(/\0/g, '').trim() || trackName;
+            } else if (metaType === 0x51 && len === 3) {
+              const usPerBeat = (readUint8() << 16) | (readUint8() << 8) | readUint8();
+              bpm = Math.max(45, Math.min(180, Math.round(60000000 / usPerBeat)));
+            } else if (metaType === 0x58 && len >= 2) {
+              timeSigNum = readUint8();
+              timeSigDen = Math.pow(2, readUint8());
+            }
+            pos = metaEnd;
+          } else if (status === 0xf0 || status === 0xf7) {
+            const len = readVarLen();
+            pos += len;
+          } else if (type === 0x90 || type === 0x80) {
+            const midi = readUint8();
+            const vel = readUint8();
+            if (ch !== 9) { // Skip percussion channel 10 for piano playback
+              const key = `${ch}-${midi}`;
+              if (type === 0x90 && vel > 0) {
+                activeNotes.set(key, { startTick: absTick, vel: vel / 127 });
+              } else {
+                const start = activeNotes.get(key);
+                if (start) {
+                  const durTicks = Math.max(ticksPerBeat * 0.15, absTick - start.startTick);
+                  notes.push({
+                    midi,
+                    beat: start.startTick / ticksPerBeat,
+                    durationBeats: durTicks / ticksPerBeat,
+                    velocity: start.vel
+                  });
+                  activeNotes.delete(key);
+                }
+              }
+            }
+          } else if (type === 0xc0 || type === 0xd0) {
+            pos += 1;
+          } else if (type === 0xa0 || type === 0xb0 || type === 0xe0) {
+            pos += 2;
+          }
+        }
+
+        if (notes.length > 0) {
+          const avgPitch = notes.reduce((a, n) => a + n.midi, 0) / notes.length;
+          tracks.push({
+            id: `trk-${t}`,
+            name: trackName,
+            enabled: true,
+            isMelody: avgPitch >= 66 && t === 0,
+            notes
+          });
+        }
+        pos = endPos;
+      }
+
+      if (tracks.length === 0) throw new Error('재생 가능한 피아노 음표가 없는 MIDI 파일입니다.');
+
+      const maxBeat = Math.max(...tracks.flatMap(tr => tr.notes.map(n => n.beat + n.durationBeats)));
+      const totalBars = Math.max(4, Math.ceil(maxBeat / timeSigNum));
+
+      return {
+        baseKey: 'C',
+        bpm,
+        timeSigNum,
+        timeSigDen,
+        totalBars,
+        tracks,
+        lyricsByBar: {}
+      };
+    }
+
+    // =========================================================
+    // 2. Built-In Authentic 16-Measure Full Piano Arrangements
+    // =========================================================
+    function buildAmazingGrace16Bars() {
+      // Authentic 3/4 time, 16 measures in G Major (Right-hand melody + Left-hand expressive waltz accompaniment)
+      // Beat 0 = Bar 1 Beat 1 (starts with pickup beat on Bar 1 beat 3 -> aligned cleanly for immediate play!)
+      const melody = [];
+      const accomp = [];
+
+      const addM = (bar, beat, midi, dur, vel = 0.72) => {
+        melody.push({ midi, beat: (bar - 1) * 3 + (beat - 1), durationBeats: dur, velocity: vel });
+      };
+      const addA = (bar, beat, midi, dur, vel = 0.5) => {
+        accomp.push({ midi, beat: (bar - 1) * 3 + (beat - 1), durationBeats: dur, velocity: vel });
+      };
+
+      // Helper: warm 3/4 church waltz left-hand accompaniment (Root -> 5th+10th -> upper harmony)
+      const waltzBar = (bar, root, fifth, third, high) => {
+        addA(bar, 1, root, 2.8, 0.54);
+        addA(bar, 2, fifth, 1.8, 0.40);
+        addA(bar, 2, third, 1.8, 0.42);
+        addA(bar, 3, high, 1.0, 0.36);
+      };
+
+      // Chord progression (16 bars in G):
+      // 1-2: G | 3: C | 4: G | 5-6: G | 7-8: D | 9-10: G | 11: C | 12: G | 13: Em | 14: D | 15-16: G
+      const G = [43, 50, 59, 62];
+      const C = [48, 55, 60, 64];
+      const D = [50, 57, 62, 66];
+      const Em = [40, 47, 55, 59];
+
+      waltzBar(1, ...G);  waltzBar(2, ...G);
+      waltzBar(3, ...C);  waltzBar(4, ...G);
+      waltzBar(5, ...G);  waltzBar(6, ...G);
+      waltzBar(7, ...D);  waltzBar(8, ...D);
+      waltzBar(9, ...G);  waltzBar(10, ...G);
+      waltzBar(11, ...C); waltzBar(12, ...G);
+      waltzBar(13, ...Em); waltzBar(14, ...D);
+      waltzBar(15, ...G);
+      // Final resolving Bar 16 gentle roll
+      addA(16, 1, 43, 3.0, 0.52); addA(16, 1.1, 50, 2.9, 0.42); addA(16, 1.2, 59, 2.8, 0.44); addA(16, 1.3, 62, 2.7, 0.42);
+
+      // Authentic Melody (G Major: D4=62, G4=67, A4=69, B4=71, D5=74, E5=76, G5=79)
+      addM(1, 1, 67, 2.0, 0.72); addM(1, 3, 71, 0.5, 0.68); addM(1, 3.5, 67, 0.5, 0.66); // 나 같은 죄-
+      addM(2, 1, 71, 2.0, 0.75); addM(2, 3, 69, 1.0, 0.70); // 인 살리-
+      addM(3, 1, 67, 2.0, 0.72); addM(3, 3, 64, 1.0, 0.68); // 신 주 은-
+      addM(4, 1, 62, 2.0, 0.70); addM(4, 3, 62, 1.0, 0.66); // 혜 놀라-
+      addM(5, 1, 67, 2.0, 0.74); addM(5, 3, 71, 0.5, 0.70); addM(5, 3.5, 67, 0.5, 0.68); // 워 잃었던
+      addM(6, 1, 71, 2.0, 0.76); addM(6, 3, 69, 1.0, 0.72); // 생명 찾-
+      addM(7, 1, 74, 3.0, 0.80); // 았-
+      addM(8, 1, 74, 2.0, 0.72); addM(8, 3, 71, 1.0, 0.74); // 고 광-
+      addM(9, 1, 74, 1.5, 0.82); addM(9, 2.5, 71, 0.5, 0.76); addM(9, 3, 74, 0.5, 0.78); addM(9, 3.5, 71, 0.5, 0.74); // 명을 얻었-
+      addM(10, 1, 67, 2.0, 0.74); addM(10, 3, 62, 1.0, 0.68); // 네 큰 죄-
+      addM(11, 1, 64, 1.5, 0.74); addM(11, 2.5, 67, 0.5, 0.72); addM(11, 3, 67, 0.5, 0.72); addM(11, 3.5, 64, 0.5, 0.70); // 악에서 건-
+      addM(12, 1, 62, 2.0, 0.70); addM(12, 3, 62, 1.0, 0.68); // 지신 주-
+      addM(13, 1, 67, 2.0, 0.75); addM(13, 3, 71, 0.5, 0.72); addM(13, 3.5, 67, 0.5, 0.70); // 은혜 고-
+      addM(14, 1, 71, 2.0, 0.76); addM(14, 3, 69, 1.0, 0.72); // 마워 아-
+      addM(15, 1, 67, 3.0, 0.74); // 멘
+      addM(16, 1, 67, 3.0, 0.60); // (여운)
+
+      return {
+        title: '나 같은 죄인 살리신 (16마디 정식 편곡)',
+        baseKey: 'G',
+        bpm: 72,
+        timeSigNum: 3,
+        timeSigDen: 4,
+        totalBars: 16,
+        tracks: [
+          { id: 'melody', name: '오른손 멜로디 가이드', enabled: true, isMelody: true, notes: melody },
+          { id: 'accomp', name: '왼손 왈츠 반주 (3/4)', enabled: true, isMelody: false, notes: accomp }
+        ],
+        lyricsByBar: {
+          1: { sec: '1절 전반', text: '나 같은 죄인 살리신', next: '주 은혜 놀라워' },
+          3: { sec: '1절 전반', text: '주 은혜 놀라워', next: '잃었던 생명 찾았고' },
+          5: { sec: '1절 후반', text: '잃었던 생명 찾았고', next: '광명을 얻었네' },
+          7: { sec: '1절 후반', text: '광명을 얻었네', next: '큰 죄악에서 건지신' },
+          9: { sec: '고조 구간', text: '큰 죄악에서 건지신', next: '주 은혜 고마워' },
+          11: { sec: '고조 구간', text: '주 은혜 고마워', next: '나 처음 믿은 그 시간' },
+          13: { sec: '마무리', text: '나 처음 믿은 그 시간', next: '귀하고 귀하다' },
+          15: { sec: '마무리', text: '귀하고 귀하다 (아멘)', next: '처음으로 / 키업 반복' }
+        }
+      };
+    }
+
+    function buildHowGreatThouArt16Bars() {
+      // Authentic 4/4 time, 16 measures in C Major (Verse + Chorus)
+      const melody = [];
+      const accomp = [];
+      const addM = (bar, beat, midi, dur, vel = 0.74) => {
+        melody.push({ midi, beat: (bar - 1) * 4 + (beat - 1), durationBeats: dur, velocity: vel });
+      };
+      const addA = (bar, beat, midi, dur, vel = 0.52) => {
+        accomp.push({ midi, beat: (bar - 1) * 4 + (beat - 1), durationBeats: dur, velocity: vel });
+      };
+
+      const balladBar = (bar, r, f, oct, rh1, rh2) => {
+        addA(bar, 1, r, 3.6, 0.56);
+        addA(bar, 1.5, f, 2.2, 0.42);
+        addA(bar, 2, oct, 2.0, 0.46);
+        addA(bar, 2.5, rh1, 1.6, 0.44);
+        addA(bar, 3, rh2, 1.8, 0.46);
+        addA(bar, 4, rh1, 1.0, 0.40);
+      };
+
+      const C = [48, 55, 60, 64, 67];
+      const F = [41, 48, 53, 57, 60];
+      const G = [43, 50, 55, 59, 62];
+      const Am = [45, 52, 57, 60, 64];
+
+      // 1-8 Verse: C - C - F - F - C - G - C - C
+      balladBar(1, ...C); balladBar(2, ...C);
+      balladBar(3, ...F); balladBar(4, ...F);
+      balladBar(5, ...C); balladBar(6, ...G);
+      balladBar(7, ...C); balladBar(8, ...C);
+      // 9-16 Chorus: C - F - C - Am - Dm/G - G - C - C
+      balladBar(9, ...C); balladBar(10, ...F);
+      balladBar(11, ...C); balladBar(12, ...Am);
+      balladBar(13, ...F); balladBar(14, ...G);
+      balladBar(15, ...C);
+      addA(16, 1, 48, 4.0, 0.56); addA(16, 1.15, 55, 3.8, 0.44); addA(16, 1.3, 64, 3.6, 0.46); addA(16, 1.45, 67, 3.5, 0.44);
+
+      // Expressive Melody (C Major: G4=67, A4=69, B4=71, C5=72, D5=74, E5=76, F5=77)
+      addM(1, 1, 67, 1.5); addM(1, 2.5, 67, 0.5); addM(1, 3, 67, 1.0); addM(1, 4, 64, 1.0);
+      addM(2, 1, 67, 2.0); addM(2, 3, 67, 1.0); addM(2, 4, 69, 1.0);
+      addM(3, 1, 69, 2.0); addM(3, 3, 65, 1.0); addM(3, 4, 69, 1.0);
+      addM(4, 1, 67, 3.0); addM(4, 4, 64, 1.0);
+      addM(5, 1, 67, 1.5); addM(5, 2.5, 67, 0.5); addM(5, 3, 64, 1.0); addM(5, 4, 62, 1.0);
+      addM(6, 1, 62, 2.0); addM(6, 3, 64, 1.0); addM(6, 4, 62, 1.0);
+      addM(7, 1, 60, 3.0); addM(7, 4, 67, 1.0);
+      addM(8, 1, 67, 2.0); addM(8, 3, 72, 1.0); addM(8, 4, 76, 1.0);
+      // Chorus
+      addM(9, 1, 76, 1.5, 0.8); addM(9, 2.5, 74, 0.5, 0.76); addM(9, 3, 72, 1.0, 0.78); addM(9, 4, 71, 1.0, 0.76);
+      addM(10, 1, 72, 2.0, 0.8); addM(10, 3, 69, 2.0, 0.76);
+      addM(11, 1, 67, 2.0, 0.78); addM(11, 3, 72, 1.0, 0.78); addM(11, 4, 71, 1.0, 0.76);
+      addM(12, 1, 69, 3.0, 0.76); addM(12, 4, 69, 1.0, 0.74);
+      addM(13, 1, 74, 1.5, 0.82); addM(13, 2.5, 72, 0.5, 0.78); addM(13, 3, 71, 1.0, 0.78); addM(13, 4, 69, 1.0, 0.76);
+      addM(14, 1, 67, 2.0, 0.78); addM(14, 3, 71, 2.0, 0.78);
+      addM(15, 1, 72, 4.0, 0.82);
+      addM(16, 1, 72, 4.0, 0.65);
+
+      return {
+        title: '주 하나님 지으신 모든 세계 (16마디 편곡)',
+        baseKey: 'C',
+        bpm: 74,
+        timeSigNum: 4,
+        timeSigDen: 4,
+        totalBars: 16,
+        tracks: [
+          { id: 'melody', name: '오른손 멜로디 가이드', enabled: true, isMelody: true, notes: melody },
+          { id: 'accomp', name: '왼손 발라드 아르페지오 (4/4)', enabled: true, isMelody: false, notes: accomp }
+        ],
+        lyricsByBar: {
+          1: { sec: '1절', text: '주 하나님 지으신 모든 세계', next: '내 마음속에 그리어 볼 때' },
+          3: { sec: '1절', text: '내 마음속에 그리어 볼 때', next: '하늘의 별 울려 퍼지는 뇌성' },
+          5: { sec: '1절', text: '하늘의 별 울려 퍼지는 뇌성', next: '주님의 권능 우주에 찼네' },
+          7: { sec: '1절', text: '주님의 권능 우주에 찼네', next: '주님의 높고 위대하심을' },
+          9: { sec: '후렴', text: '주님의 높고 위대하심을', next: '내 영혼이 찬양하네' },
+          11: { sec: '후렴', text: '내 영혼이 찬양하네', next: '주님의 높고 위대하심을' },
+          13: { sec: '후렴', text: '주님의 높고 위대하심을', next: '내 영혼이 찬양하네' },
+          15: { sec: '후렴 끝', text: '내 영혼이 찬양하네', next: '반복 또는 키업' }
+        }
+      };
+    }
+
+    // =========================================================
+    // 3. Tone.js Grand Piano + Worship Pad + Transport Engine
+    // =========================================================
+    const KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+    const SHARP_NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const NOTE_TO_SEMI = { 'C':0,'Db':1,'D':2,'Eb':3,'E':4,'F':5,'Gb':6,'G':7,'Ab':8,'A':9,'Bb':10,'B':11 };
+
+    function midiToNote(midi) {
+      const m = Math.max(24, Math.min(96, Math.round(midi)));
+      return `${SHARP_NOTES[m % 12]}${Math.floor(m / 12) - 1}`;
+    }
+
+    class MidiGrandPianoEngine {
+      constructor() {
+        this.ready = false;
+        this.samplesLoaded = false;
+        this.sampler = null;
+        this.fallback = null;
+        this.padSynth = null;
+        this.padGain = null;
+        this.masterVolNode = null;
+        this.pianoReverb = null;
+        this.padActive = false;
+        this.padNotes = [];
+        this.masterVol = 0.85;
+        this.padVol = 0.55;
+      }
+
+      setup() {
+        if (this.ready || typeof Tone === 'undefined') return;
+        this.ready = true;
+
+        const limiter = new Tone.Limiter(-1.5).toDestination();
+        this.masterVolNode = new Tone.Volume(this._toDb(this.masterVol)).connect(limiter);
+        this.pianoReverb = new Tone.Reverb({ decay: 3.0, preDelay: 0.025, wet: 0.32 }).connect(this.masterVolNode);
+        const eq = new Tone.EQ3({ low: 1.5, mid: -0.5, high: 1.0 }).connect(this.pianoReverb);
+
+        this.sampler = new Tone.Sampler({
+          urls: {
+            A1: 'A1.mp3', C2: 'C2.mp3', 'D#2': 'Ds2.mp3', 'F#2': 'Fs2.mp3',
+            A2: 'A2.mp3', C3: 'C3.mp3', 'D#3': 'Ds3.mp3', 'F#3': 'Fs3.mp3',
+            A3: 'A3.mp3', C4: 'C4.mp3', 'D#4': 'Ds4.mp3', 'F#4': 'Fs4.mp3',
+            A4: 'A4.mp3', C5: 'C5.mp3', 'D#5': 'Ds5.mp3', 'F#5': 'Fs5.mp3',
+            A5: 'A5.mp3', C6: 'C6.mp3'
+          },
+          release: 2.2,
+          baseUrl: 'https://tonejs.github.io/audio/salamander/',
+          onload: () => {
+            this.samplesLoaded = true;
+            const b = document.getElementById('audioStatusBadge');
+            if (b) {
+              b.textContent = '🎹 그랜드 피아노 준비 완료';
+              b.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/35';
+            }
+          },
+          onerror: () => {
+            const b = document.getElementById('audioStatusBadge');
+            if (b) {
+              b.textContent = '🎹 기본 건반 모드';
+              b.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-700 text-slate-300';
+            }
+          }
+        }).connect(eq);
+
+        this.fallback = new Tone.PolySynth(Tone.Synth, {
+          oscillator: { type: 'triangle' },
+          envelope: { attack: 0.015, decay: 0.4, sustain: 0.25, release: 1.5 }
+        }).connect(eq);
+        this.fallback.volume.value = -8;
+
+        const padRev = new Tone.Reverb({ decay: 5.5, wet: 0.65 }).connect(this.masterVolNode);
+        const padChorus = new Tone.Chorus({ frequency: 0.35, delayTime: 4.5, depth: 0.6, wet: 0.5 }).start().connect(padRev);
+        const padFilter = new Tone.Filter({ type: 'lowpass', frequency: 520, rolloff: -24 }).connect(padChorus);
+        this.padGain = new Tone.Gain(0).connect(padFilter);
+
+        this.padSynth = new Tone.PolySynth(Tone.Synth, {
+          oscillator: { type: 'fatsawtooth', count: 3, spread: 18 },
+          envelope: { attack: 1.8, decay: 0.5, sustain: 0.9, release: 2.8 }
+        }).connect(this.padGain);
+        this.padSynth.volume.value = -14;
+      }
+
+      async ensureStarted() {
+        this.setup();
+        if (Tone.context.state !== 'running') await Tone.start();
+      }
+
+      _toDb(v) { return v <= 0.01 ? -60 : 20 * Math.log10(v); }
+
+      setMasterVol(v) {
+        this.masterVol = v;
+        if (this.masterVolNode) this.masterVolNode.volume.rampTo(this._toDb(v), 0.06);
+      }
+
+      setPadVol(v) {
+        this.padVol = v;
+        if (this.padActive && this.padGain) this.padGain.gain.rampTo(v * 0.52, 0.15);
+      }
+
+      setDynamicsReverb(lvl) {
+        if (!this.pianoReverb) return;
+        this.pianoReverb.wet.rampTo(lvl === 1 ? 0.48 : (lvl === 2 ? 0.32 : 0.24), 0.2);
+      }
+
+      triggerNote(midi, durSec, time, vel) {
+        const inst = this.samplesLoaded ? this.sampler : this.fallback;
+        if (!inst) return;
+        inst.triggerAttackRelease(midiToNote(midi), Math.max(0.15, durSec), time, Math.max(0.1, Math.min(0.95, vel)));
+      }
+
+      playPivotKeyUpCue(targetKeySemi, bpm, time) {
+        const domSemi = (targetKeySemi + 7) % 12;
+        const bass = 36 + domSemi;
+        const rh = [60 + domSemi, 64 + domSemi, 67 + domSemi, 70 + domSemi, 72 + domSemi];
+        const beatSec = 60 / bpm;
+        this.triggerNote(bass, beatSec * 1.4, time, 0.82);
+        this.triggerNote(bass + 12, beatSec * 1.3, time + 0.01, 0.68);
+        rh.forEach((n, i) => this.triggerNote(n, beatSec * 1.2, time + i * (beatSec * 0.14), 0.56 + i * 0.06));
+      }
+
+      playRitardEnding(keySemi) {
+        const now = Tone.now() + 0.03;
+        const notes = [36 + keySemi, 43 + keySemi, 48 + keySemi, 55 + keySemi, 60 + keySemi, 64 + keySemi, 67 + keySemi, 71 + keySemi, 74 + keySemi];
+        let delay = 0;
+        notes.forEach((n, idx) => {
+          this.triggerNote(n, 4.8 - idx * 0.15, now + delay, Math.max(0.24, 0.54 - idx * 0.03));
+          delay += 0.12 + idx * 0.048;
+        });
+      }
+
+      async startPad(keySemi) {
+        await this.ensureStarted();
+        this.stopPad(true);
+        const midis = [36 + keySemi, 48 + keySemi, 55 + keySemi, 60 + keySemi, 62 + keySemi];
+        this.padNotes = midis.map(midiToNote);
+        this.padActive = true;
+        this.padSynth.triggerAttack(this.padNotes, Tone.now());
+        this.padGain.gain.rampTo(this.padVol * 0.52, 1.6);
+      }
+
+      stopPad(immediate = false) {
+        if (!this.padSynth || !this.padGain) return;
+        this.padActive = false;
+        this.padGain.gain.rampTo(0, immediate ? 0.15 : 1.5);
+        const rel = this.padNotes;
+        this.padNotes = [];
+        setTimeout(() => {
+          if (rel.length) { try { this.padSynth.triggerRelease(rel, Tone.now()); } catch (e) {} }
+        }, immediate ? 160 : 1550);
+      }
+
+      releaseAll() {
+        try {
+          if (this.sampler) this.sampler.releaseAll(Tone.now());
+          if (this.fallback) this.fallback.releaseAll(Tone.now());
+        } catch (e) {}
+      }
+    }
+
+    // =========================================================
+    // 4. App State & Precision Tone.Transport Scheduler
+    // =========================================================
+    const engine = new MidiGrandPianoEngine();
+    let currentSong = buildAmazingGrace16Bars();
+    let transposeSemis = 0;
+    let currentBpm = currentSong.bpm;
+    let dynamicsLevel = 2; // 1: Gentle, 2: Standard, 3: Strong
+    let isPlaying = false;
+    let isPrayerLoop = false;
+    let loopEnabled = false;
+    let loopStartBar = 1;
+    let loopEndBar = 4;
+
+    let currentBar = 1;
+    let currentBeatInBar = 1;
+    let queuedKeyUp = 0; // 0, 1, 2
+    let queuedEnding = false;
+    let prayerInterval = null;
+    let prayerChordIdx = 0;
+    let scheduledEventIds = [];
+
+    function getCurrentKeySemi() {
+      const base = NOTE_TO_SEMI[currentSong.baseKey] ?? 0;
+      return (base + transposeSemis + 120) % 12;
+    }
+
+    function getCurrentKeyName() {
+      return KEYS[getCurrentKeySemi()];
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toastEl');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    function clearTransportEvents() {
+      scheduledEventIds.forEach(id => Tone.Transport.clear(id));
+      scheduledEventIds = [];
+    }
+
+    function scheduleSongOnTransport() {
+      clearTransportEvents();
+      const beatsPerBar = currentSong.timeSigNum || 4;
+      const totalBeats = currentSong.totalBars * beatsPerBar;
+      const beatSec = 60 / currentBpm;
+
+      Tone.Transport.bpm.value = currentBpm;
+      Tone.Transport.timeSignature = [beatsPerBar, currentSong.timeSigDen || 4];
+
+      // Schedule every MIDI note with sample-accurate Tone.Transport!
+      currentSong.tracks.forEach(track => {
+        track.notes.forEach(note => {
+          const eventTime = note.beat * (60 / currentBpm); // Using Transport seconds mapped to 1 beat = quarter note
+          const ticks = Math.round(note.beat * Tone.Transport.PPQ);
+          const id = Tone.Transport.schedule((time) => {
+            if (!track.enabled) return;
+            if (track.isMelody && !document.getElementById('melodyToggleCheck').checked) return;
+
+            const velMult = dynamicsLevel === 1 ? 0.62 : (dynamicsLevel === 2 ? 0.92 : 1.18);
+            const durSec = note.durationBeats * (60 / currentBpm);
+            const transposed = note.midi + transposeSemis;
+            engine.triggerNote(transposed, durSec, time, note.velocity * velMult);
+            // In Level 3, subtly reinforce low bass notes with lower octave for church power
+            if (dynamicsLevel === 3 && !track.isMelody && transposed <= 55) {
+              engine.triggerNote(transposed - 12, durSec, time + 0.008, note.velocity * 0.65);
+            }
+          }, `${ticks}i`);
+          scheduledEventIds.push(id);
+        });
+      });
+
+      // Schedule per-beat conductor clock (UI sync, Key-Up Cue, Loop & Ending)
+      for (let b = 0; b < totalBeats; b++) {
+        const barNum = Math.floor(b / beatsPerBar) + 1;
+        const beatInBar = (b % beatsPerBar) + 1;
+        const ticks = Math.round(b * Tone.Transport.PPQ);
+
+        const id = Tone.Transport.schedule((time) => {
+          const isLastBeat = (beatInBar === beatsPerBar);
+
+          // If Key-Up is reserved, play the V7 pivot cue on the last beat of the bar!
+          if (isLastBeat && queuedKeyUp > 0) {
+            const targetSemi = (getCurrentKeySemi() + queuedKeyUp) % 12;
+            engine.playPivotKeyUpCue(targetSemi, currentBpm, time);
+          }
+
+          // Execute Key-Up or Ending right on Beat 1 of the next bar
+          if (beatInBar === 1 && queuedEnding && barNum !== currentBar) {
+            queuedEnding = false;
+            Tone.Draw.schedule(() => {
+              stopTransport();
+              engine.playRitardEnding(getCurrentKeySemi());
+              updateCueStatusUI();
+              setTimeout(() => { if (engine.padActive) toggleWorshipPad(false); }, 3200);
+              showToast('자연스럽게 느려지며 엔딩을 마무리했습니다 🕊️');
+            }, time);
+            return;
+          }
+
+          if (beatInBar === 1 && queuedKeyUp > 0 && barNum !== currentBar) {
+            const jump = queuedKeyUp;
+            queuedKeyUp = 0;
+            transposeSemis = ((transposeSemis + jump + 12) % 24) - 12;
+            if (transposeSemis < -6) transposeSemis += 12;
+            Tone.Draw.schedule(() => {
+              if (jump === 2) { dynamicsLevel = 3; updateDynamicsUI(); }
+              updateKeyUI();
+              updateCueStatusUI();
+              if (engine.padActive) engine.startPad(getCurrentKeySemi());
+              showToast(`🚀 키업 완료! ${getCurrentKeyName()} Key`);
+            }, time);
+          }
+
+          currentBar = barNum;
+          currentBeatInBar = beatInBar;
+
+          Tone.Draw.schedule(() => {
+            updatePositionUI(barNum, beatInBar);
+          }, time);
+        }, `${ticks}i`);
+        scheduledEventIds.push(id);
+      }
+
+      // Configure A-B Loop or End-of-Song Loop
+      applyLoopToTransport();
+    }
+
+    function applyLoopToTransport() {
+      const beatsPerBar = currentSong.timeSigNum || 4;
+      Tone.Transport.loop = true;
+      if (loopEnabled) {
+        const startTicks = Math.round((loopStartBar - 1) * beatsPerBar * Tone.Transport.PPQ);
+        const endTicks = Math.round(loopEndBar * beatsPerBar * Tone.Transport.PPQ);
+        Tone.Transport.loopStart = `${startTicks}i`;
+        Tone.Transport.loopEnd = `${endTicks}i`;
+      } else {
+        Tone.Transport.loopStart = '0i';
+        Tone.Transport.loopEnd = `${Math.round(currentSong.totalBars * beatsPerBar * Tone.Transport.PPQ)}i`;
+      }
+    }
+
+    async function startTransport() {
+      await engine.ensureStarted();
+      if (isPrayerLoop) stopPrayerLoop();
+      if (scheduledEventIds.length === 0) scheduleSongOnTransport();
+      Tone.Transport.bpm.value = currentBpm;
+      Tone.Transport.start();
+      isPlaying = true;
+      updatePlayUI();
+    }
+
+    function stopTransport() {
+      Tone.Transport.pause();
+      engine.releaseAll();
+      isPlaying = false;
+      updatePlayUI();
+    }
+
+    function jumpToBar(barNum) {
+      const beatsPerBar = currentSong.timeSigNum || 4;
+      const ticks = Math.round((barNum - 1) * beatsPerBar * Tone.Transport.PPQ);
+      Tone.Transport.ticks = ticks;
+      currentBar = barNum;
+      currentBeatInBar = 1;
+      updatePositionUI(barNum, 1);
+    }
+
+    // =========================================================
+    // 5. Prayer Loop (IV - V - iii - vi)
+    // =========================================================
+    const PRAYER_DEGREES = [5, 7, 4, 9];
+
+    async function startPrayerLoop() {
+      await engine.ensureStarted();
+      stopTransport();
+      isPrayerLoop = true;
+      prayerChordIdx = 0;
+      if (!engine.padActive) toggleWorshipPad(true);
+      updatePrayerLoopUI();
+
+      const playPrayerBar = () => {
+        const keySemi = getCurrentKeySemi();
+        const deg = PRAYER_DEGREES[prayerChordIdx % PRAYER_DEGREES.length];
+        const isMin = deg === 4 || deg === 9;
+        const root = (keySemi + deg) % 12;
+        const notes = isMin
+          ? [36 + root, 43 + root, 60 + root, 63 + root, 67 + root, 70 + root]
+          : [36 + root, 43 + root, 60 + root, 62 + root, 67 + root, 76 + root];
+        const now = Tone.now() + 0.02;
+        notes.forEach((n, idx) => engine.triggerNote(n, 3.6, now + idx * 0.075, 0.34));
+        document.getElementById('currentLyricLine').textContent = '🙏 기도 · 나눔 시간 (잔잔한 피아노 루프 진행 중)';
+        document.getElementById('nextLyricLine').textContent = `현재 키: ${getCurrentKeyName()} Key`;
+        prayerChordIdx++;
+      };
+
+      playPrayerBar();
+      prayerInterval = setInterval(playPrayerBar, (60 / currentBpm) * 4000);
+      showToast('기도 시간용 잔잔한 그랜드 피아노 루프를 시작합니다');
+    }
+
+    function stopPrayerLoop() {
+      if (prayerInterval) { clearInterval(prayerInterval); prayerInterval = null; }
+      isPrayerLoop = false;
+      updatePrayerLoopUI();
+    }
+
+    // =========================================================
+    // 6. UI Rendering & Sync
+    // =========================================================
+    function loadSongObject(songObj) {
+      stopTransport();
+      stopPrayerLoop();
+      Tone.Transport.stop();
+      Tone.Transport.ticks = 0;
+      currentSong = songObj;
+      transposeSemis = 0;
+      currentBpm = songObj.bpm || 72;
+      currentBar = 1;
+      currentBeatInBar = 1;
+      queuedKeyUp = 0;
+      queuedEnding = false;
+      loopEnabled = false;
+      loopStartBar = 1;
+      loopEndBar = Math.min(4, songObj.totalBars);
+
+      document.getElementById('songTitleLabel').textContent = songObj.title;
+      document.getElementById('songStatsLabel').textContent = `총 ${songObj.totalBars}마디 · ${songObj.tracks.length}개 트랙 · .mid 파일을 여기에 끌어다 놓을 수 있습니다`;
+      document.getElementById('timeSigDisplay').textContent = `${songObj.timeSigNum}/${songObj.timeSigDen}`;
+      document.getElementById('bpmDisplay').textContent = String(currentBpm);
+
+      updateKeyUI();
+      updateCueStatusUI();
+      updateLoopUI();
+      renderLoopRangeOptions();
+      renderMeasureGrid();
+      renderTrackList();
+      updatePositionUI(1, 1);
+      scheduleSongOnTransport();
+    }
+
+    function updateKeyUI() {
+      const sign = transposeSemis > 0 ? `+${transposeSemis}` : String(transposeSemis);
+      const k = getCurrentKeyName();
+      document.getElementById('keyDisplay').textContent = `${k} (${sign})`;
+      document.getElementById('padKeyText').textContent = k;
+      if (engine.padActive) {
+        document.getElementById('padStatusBadge').textContent = `ON · ${k}`;
+      }
+    }
+
+    function updatePlayUI() {
+      const btn = document.getElementById('playPauseBtn');
+      const txt = document.getElementById('playPauseText');
+      if (isPlaying) {
+        btn.classList.remove('bg-amber-500', 'hover:bg-amber-400');
+        btn.classList.add('bg-emerald-500', 'hover:bg-emerald-400');
+        txt.textContent = '일시정지';
+      } else {
+        btn.classList.add('bg-amber-500', 'hover:bg-amber-400');
+        btn.classList.remove('bg-emerald-500', 'hover:bg-emerald-400');
+        txt.textContent = '반주 시작';
+      }
+    }
+
+    function updateDynamicsUI() {
+      const labels = { 1: '기도 · 여린 터치 & 깊은 리버브', 2: '부드러운 예배 반주', 3: '힘있는 후렴 · 베이스 옥타브+' };
+      document.getElementById('dynamicsLabel').textContent = labels[dynamicsLevel];
+      engine.setDynamicsReverb(dynamicsLevel);
+      document.querySelectorAll('.dyn-btn').forEach(btn => {
+        const l = Number(btn.dataset.dyn);
+        if (l === dynamicsLevel) {
+          btn.classList.remove('border-slate-700/80', 'bg-slate-900/70');
+          btn.classList.add('border-amber-500', 'bg-amber-500/15');
+        } else {
+          btn.classList.add('border-slate-700/80', 'bg-slate-900/70');
+          btn.classList.remove('border-amber-500', 'bg-amber-500/15');
+        }
+      });
+    }
+
+    function updateCueStatusUI() {
+      const badge = document.getElementById('cueStatusBadge');
+      const hBtn = document.getElementById('cueKeyHalfBtn');
+      const wBtn = document.getElementById('cueKeyWholeBtn');
+      const eBtn = document.getElementById('cueEndingBtn');
+      [hBtn, wBtn, eBtn].forEach(b => b.classList.remove('cue-active'));
+
+      if (queuedKeyUp > 0) {
+        const nextK = KEYS[(getCurrentKeySemi() + queuedKeyUp) % 12];
+        badge.textContent = `예약됨: 마디 끝 전조 신호 후 → ${nextK}키 상승!`;
+        badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/25 text-amber-200 border border-amber-400/60';
+        (queuedKeyUp === 1 ? hBtn : wBtn).classList.add('cue-active');
+      } else if (queuedEnding) {
+        badge.textContent = '예약됨: 마디 끝 자연스럽게 느려지며 엔딩';
+        badge.className = 'text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/25 text-emerald-200 border border-emerald-400/60';
+        eBtn.classList.add('cue-active');
+      } else {
+        badge.textContent = '예약된 연출 없음';
+        badge.className = 'text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700';
+      }
+    }
+
+    function renderLoopRangeOptions() {
+      const sel = document.getElementById('loopRangeSelect');
+      sel.innerHTML = '';
+      for (let start = 1; start <= currentSong.totalBars; start += 4) {
+        const end = Math.min(currentSong.totalBars, start + 3);
+        const opt = document.createElement('option');
+        opt.value = `${start}-${end}`;
+        opt.textContent = `${start}~${end}마디 반복`;
+        sel.appendChild(opt);
+      }
+      if (currentSong.totalBars >= 8) {
+        const opt8 = document.createElement('option');
+        opt8.value = `9-${Math.min(16, currentSong.totalBars)}`;
+        opt8.textContent = `후렴 (9~${Math.min(16, currentSong.totalBars)}마디)`;
+        sel.appendChild(opt8);
+      }
+    }
+
+    function updateLoopUI() {
+      const btn = document.getElementById('loopToggleBtn');
+      btn.setAttribute('aria-pressed', String(loopEnabled));
+      if (loopEnabled) {
+        btn.textContent = `구간 반복 ON (${loopStartBar}~${loopEndBar})`;
+        btn.className = 'px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-500/50 text-amber-300 font-bold transition';
+      } else {
+        btn.textContent = '구간 반복 OFF';
+        btn.className = 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold transition';
+      }
+      renderMeasureGrid();
+    }
+
+    function renderMeasureGrid() {
+      const grid = document.getElementById('measureGrid');
+      grid.innerHTML = '';
+      for (let m = 1; m <= currentSong.totalBars; m++) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.bar = String(m);
+        const inLoop = loopEnabled && m >= loopStartBar && m <= loopEndBar;
+        const isNow = m === currentBar;
+        btn.className = isNow
+          ? 'bar-cell py-2 px-1 rounded-lg text-xs font-extrabold bg-amber-500 text-slate-950 shadow-md'
+          : inLoop
+            ? 'bar-cell py-2 px-1 rounded-lg text-xs font-bold bg-indigo-500/25 border border-indigo-400/60 text-indigo-200 hover:bg-indigo-500/35'
+            : 'bar-cell py-2 px-1 rounded-lg text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-slate-300';
+        btn.textContent = `${m}마디`;
+        btn.addEventListener('click', () => {
+          jumpToBar(m);
+          showToast(`${m}마디로 이동했습니다`);
+        });
+        grid.appendChild(btn);
+      }
+    }
+
+    function updatePositionUI(barNum, beatInBar) {
+      document.getElementById('positionDisplay').textContent = `${barNum}마디 · ${beatInBar}박`;
+      const pct = Math.min(100, ((barNum - 1 + beatInBar / (currentSong.timeSigNum || 4)) / currentSong.totalBars) * 100);
+      document.getElementById('songProgressBar').style.width = `${pct}%`;
+
+      document.querySelectorAll('.bar-cell').forEach(cell => {
+        const m = Number(cell.dataset.bar);
+        const inLoop = loopEnabled && m >= loopStartBar && m <= loopEndBar;
+        if (m === barNum) {
+          cell.className = 'bar-cell py-2 px-1 rounded-lg text-xs font-extrabold bg-amber-500 text-slate-950 shadow-md';
+        } else if (inLoop) {
+          cell.className = 'bar-cell py-2 px-1 rounded-lg text-xs font-bold bg-indigo-500/25 border border-indigo-400/60 text-indigo-200 hover:bg-indigo-500/35';
+        } else {
+          cell.className = 'bar-cell py-2 px-1 rounded-lg text-xs font-semibold bg-slate-900/80 hover:bg-slate-800 border border-slate-800 text-slate-300';
+        }
+      });
+
+      // Update lyrics guide if available for this song
+      const lyrKeys = Object.keys(currentSong.lyricsByBar || {}).map(Number).sort((a, b) => a - b);
+      if (lyrKeys.length > 0) {
+        let activeKey = lyrKeys[0];
+        for (const k of lyrKeys) { if (k <= barNum) activeKey = k; }
+        const info = currentSong.lyricsByBar[activeKey];
+        document.getElementById('sectionNamePill').textContent = info.sec;
+        document.getElementById('currentLyricLine').textContent = info.text;
+        document.getElementById('nextLyricLine').textContent = `다음: ${info.next}`;
+      } else {
+        document.getElementById('sectionNamePill').textContent = `MIDI 재생 중`;
+        document.getElementById('currentLyricLine').textContent = currentSong.title;
+        document.getElementById('nextLyricLine').textContent = `${barNum} / ${currentSong.totalBars} 마디 진행 중`;
+      }
+    }
+
+    function renderTrackList() {
+      const container = document.getElementById('trackListContainer');
+      document.getElementById('trackCountLabel').textContent = `${currentSong.tracks.length}개 트랙`;
+      container.innerHTML = '';
+      currentSong.tracks.forEach(tr => {
+        const row = document.createElement('label');
+        row.className = 'flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 cursor-pointer hover:border-slate-700';
+        row.innerHTML = `
+          <div class="flex items-center gap-2.5 min-w-0">
+            <input type="checkbox" ${tr.enabled ? 'checked' : ''} class="accent-emerald-500 rounded" />
+            <div class="min-w-0">
+              <span class="block text-xs font-bold text-slate-200 truncate">${tr.name}</span>
+              <span class="block text-[10px] text-slate-400">음표 ${tr.notes.length}개</span>
+            </div>
+          </div>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md ${tr.enabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-500'}">${tr.enabled ? 'ON' : 'MUTE'}</span>
+        `;
+        const cb = row.querySelector('input');
+        cb.addEventListener('change', () => {
+          tr.enabled = cb.checked;
+          renderTrackList();
+        });
+        container.appendChild(row);
+      });
+    }
+
+    function toggleWorshipPad(force) {
+      const next = typeof force === 'boolean' ? force : !engine.padActive;
+      const btn = document.getElementById('worshipPadBtn');
+      const txt = document.getElementById('worshipPadBtnText');
+      const badge = document.getElementById('padStatusBadge');
+      if (next) {
+        engine.startPad(getCurrentKeySemi());
+        btn.classList.add('bg-indigo-600', 'text-white', 'border-indigo-400', 'pad-glow');
+        btn.classList.remove('bg-indigo-600/20', 'text-indigo-200');
+        txt.textContent = '워십 패드 끄기';
+        badge.textContent = `ON · ${getCurrentKeyName()}`;
+        badge.className = 'text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-200 border border-indigo-400/40';
+      } else {
+        engine.stopPad(false);
+        btn.classList.remove('bg-indigo-600', 'text-white', 'border-indigo-400', 'pad-glow');
+        btn.classList.add('bg-indigo-600/20', 'text-indigo-200');
+        txt.textContent = '워십 패드 켜기';
+        badge.textContent = 'OFF';
+        badge.className = 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400';
+      }
+    }
+
+    function updatePrayerLoopUI() {
+      const btn = document.getElementById('prayerLoopBtn');
+      const txt = document.getElementById('prayerLoopBtnText');
+      if (isPrayerLoop) {
+        btn.classList.add('bg-rose-500/25', 'border-rose-400', 'text-rose-200');
+        btn.classList.remove('bg-slate-800/90', 'border-slate-700', 'text-slate-200');
+        txt.textContent = '기도 루프 중지';
+      } else {
+        btn.classList.remove('bg-rose-500/25', 'border-rose-400', 'text-rose-200');
+        btn.classList.add('bg-slate-800/90', 'border-slate-700', 'text-slate-200');
+        txt.textContent = '기도 피아노 루프';
+      }
+    }
+
+    // =========================================================
+    // 7. File Upload & Event Listeners
+    // =========================================================
+    async function handleMidiFile(file) {
+      if (!file) return;
+      try {
+        const buf = await file.arrayBuffer();
+        const parsed = parseStandardMidi(buf);
+        parsed.title = file.name.replace(/\.(mid|midi)$/i, '');
+        loadSongObject(parsed);
+        showToast(`"${parsed.title}" MIDI 파일(${parsed.totalBars}마디)을 불러왔습니다!`);
+      } catch (err) {
+        showToast(err.message || 'MIDI 파일을 읽는 중 오류가 발생했습니다.');
+      }
+    }
+
+    document.getElementById('midiFileInput').addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) handleMidiFile(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    const dz = document.getElementById('dropZone');
+    dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('border-amber-400', 'bg-amber-500/10'); });
+    dz.addEventListener('dragleave', () => dz.classList.remove('border-amber-400', 'bg-amber-500/10'));
+    dz.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dz.classList.remove('border-amber-400', 'bg-amber-500/10');
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) handleMidiFile(e.dataTransfer.files[0]);
+    });
+
+    document.getElementById('presetSelect').addEventListener('change', (e) => {
+      if (e.target.value === 'amazing-grace') loadSongObject(buildAmazingGrace16Bars());
+      else loadSongObject(buildHowGreatThouArt16Bars());
+    });
+
+    document.getElementById('playPauseBtn').addEventListener('click', () => {
+      if (isPlaying) stopTransport();
+      else startTransport();
+    });
+
+    document.getElementById('restartBtn').addEventListener('click', () => {
+      jumpToBar(1);
+      showToast('1마디 처음으로 돌아갔습니다');
+    });
+
+    document.getElementById('keyDownBtn').addEventListener('click', () => {
+      transposeSemis = Math.max(-6, transposeSemis - 1);
+      updateKeyUI();
+      if (engine.padActive) engine.startPad(getCurrentKeySemi());
+    });
+
+    document.getElementById('keyUpBtn').addEventListener('click', () => {
+      transposeSemis = Math.min(6, transposeSemis + 1);
+      updateKeyUI();
+      if (engine.padActive) engine.startPad(getCurrentKeySemi());
+    });
+
+    document.getElementById('bpmDownBtn').addEventListener('click', () => {
+      currentBpm = Math.max(45, currentBpm - 2);
+      document.getElementById('bpmDisplay').textContent = String(currentBpm);
+      Tone.Transport.bpm.rampTo(currentBpm, 0.1);
+    });
+
+    document.getElementById('bpmUpBtn').addEventListener('click', () => {
+      currentBpm = Math.min(150, currentBpm + 2);
+      document.getElementById('bpmDisplay').textContent = String(currentBpm);
+      Tone.Transport.bpm.rampTo(currentBpm, 0.1);
+    });
+
+    document.getElementById('masterVolSlider').addEventListener('input', (e) => engine.setMasterVol(Number(e.target.value) / 100));
+    document.getElementById('padVolSlider').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      document.getElementById('padVolText').textContent = `${v}%`;
+      engine.setPadVol(v / 100);
+    });
+
+    document.getElementById('loopToggleBtn').addEventListener('click', () => {
+      loopEnabled = !loopEnabled;
+      applyLoopToTransport();
+      updateLoopUI();
+      showToast(loopEnabled ? `${loopStartBar}~${loopEndBar}마디 구간 반복을 켰습니다` : '구간 반복을 해제했습니다');
+    });
+
+    document.getElementById('loopRangeSelect').addEventListener('change', (e) => {
+      const [s, en] = e.target.value.split('-').map(Number);
+      loopStartBar = s;
+      loopEndBar = en;
+      loopEnabled = true;
+      applyLoopToTransport();
+      updateLoopUI();
+      showToast(`${s}~${en}마디 반복이 설정되었습니다`);
+    });
+
+    document.querySelectorAll('.dyn-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        dynamicsLevel = Number(btn.dataset.dyn);
+        updateDynamicsUI();
+      });
+    });
+
+    document.getElementById('worshipPadBtn').addEventListener('click', () => toggleWorshipPad());
+    document.getElementById('prayerLoopBtn').addEventListener('click', () => {
+      if (isPrayerLoop) stopPrayerLoop();
+      else startPrayerLoop();
+    });
+
+    document.getElementById('cueKeyHalfBtn').addEventListener('click', () => {
+      queuedKeyUp = queuedKeyUp === 1 ? 0 : 1;
+      queuedEnding = false;
+      updateCueStatusUI();
+      showToast(queuedKeyUp ? '키업(+반음) 예약 완료! 마디 끝 전조 신호 후 올라갑니다' : '키업 예약을 취소했습니다');
+    });
+
+    document.getElementById('cueKeyWholeBtn').addEventListener('click', () => {
+      queuedKeyUp = queuedKeyUp === 2 ? 0 : 2;
+      queuedEnding = false;
+      updateCueStatusUI();
+      showToast(queuedKeyUp ? '키업(+온음) 예약 완료! 마디 끝 전조 신호 후 힘있게 올라갑니다' : '키업 예약을 취소했습니다');
+    });
+
+    document.getElementById('cuePrayerBtn').addEventListener('click', () => {
+      dynamicsLevel = 1;
+      updateDynamicsUI();
+      if (!isPrayerLoop) startPrayerLoop();
+    });
+
+    document.getElementById('cueEndingBtn').addEventListener('click', async () => {
+      await engine.ensureStarted();
+      if (!isPlaying) {
+        engine.playRitardEnding(getCurrentKeySemi());
+        setTimeout(() => { if (engine.padActive) toggleWorshipPad(false); }, 3200);
+        showToast('자연스러운 엔딩 화음으로 마무리합니다 🕊️');
+        return;
+      }
+      queuedEnding = !queuedEnding;
+      if (queuedEnding) queuedKeyUp = 0;
+      updateCueStatusUI();
+      showToast(queuedEnding ? '이번 마디 끝에 자연스럽게 느려지며 마무리합니다' : '엔딩 예약을 취소했습니다');
+    });
+
+    document.getElementById('panicStopBtn').addEventListener('click', () => {
+      stopTransport();
+      stopPrayerLoop();
+      queuedKeyUp = 0;
+      queuedEnding = false;
+      updateCueStatusUI();
+      if (engine.padActive) toggleWorshipPad(false);
+      showToast('모든 반주와 패드를 정지했습니다');
+    });
+
+    document.addEventListener('keydown', (e) => {
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.code === 'Space') { e.preventDefault(); document.getElementById('playPauseBtn').click(); }
+      else if (e.key === 'k' || e.key === 'K') document.getElementById('cueKeyWholeBtn').click();
+      else if (e.key === 'p' || e.key === 'P') toggleWorshipPad();
+      else if (e.key === 'l' || e.key === 'L') document.getElementById('loopToggleBtn').click();
+      else if (e.key === 'Escape') document.getElementById('panicStopBtn').click();
+    });
+
+    // Init
+    engine.setup();
+    loadSongObject(buildAmazingGrace16Bars());
+    updateDynamicsUI();
+    if (window.lucide) window.lucide.createIcons();
+  </script>
+</body>
+</html>
