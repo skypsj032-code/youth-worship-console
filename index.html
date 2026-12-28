@@ -6,7 +6,7 @@
   <title>청년회 MIDI 그랜드 피아노 라이브 반주기</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script><script src="intro-engine.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
     body {
@@ -173,7 +173,7 @@
               <i data-lucide="play" class="w-4 h-4 fill-current"></i>
               <span id="playPauseText">반주 시작</span>
             </button>
-            <button id="restartBtn" type="button" class="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition">
+            <label class="text-xs text-amber-200"><input id="introEnabledCheck" type="checkbox" checked> 전주 사용 (최대 4마디)</label><span id="introStatus" aria-live="polite" class="text-xs text-amber-300">본곡 대기</span><button id="restartBtn" type="button" class="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition">
               <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
               <span>처음으로</span>
             </button>
@@ -808,7 +808,7 @@
     let queuedEnding = false;
     let prayerInterval = null;
     let prayerChordIdx = 0;
-    let scheduledEventIds = [];
+    let scheduledEventIds = []; let introPlan = IntroTimeline.plan(currentSong, true); let introActive = false;
 
     function getCurrentKeySemi() {
       const base = NOTE_TO_SEMI[currentSong.baseKey] ?? 0;
@@ -836,20 +836,20 @@
       scheduledEventIds = [];
     }
 
-    function scheduleSongOnTransport() {
+    function scheduleSongOnTransport() { /* intro events registered after old events are cleared below */
       clearTransportEvents();
       const beatsPerBar = currentSong.timeSigNum || 4; const quarterNotesPerBeat = 4 / (currentSong.timeSigDen || 4);
-      const totalBeats = currentSong.totalBars * beatsPerBar;
+      const totalBeats = currentSong.totalBars * beatsPerBar; IntroTimeline.introNotes(currentSong, introPlan).forEach(note => { const track = currentSong.tracks[note.trackIndex]; const id = Tone.Transport.schedule(time => { if (!track.enabled || (track.isMelody && !document.getElementById('melodyToggleCheck').checked)) return; const velMult = dynamicsLevel === 1 ? 0.62 : (dynamicsLevel === 2 ? 0.92 : 1.18); const durSec = note.durationBeats * (60 / currentBpm); const transposed = note.midi + transposeSemis; engine.triggerNote(transposed, durSec, time, note.velocity * velMult); if (dynamicsLevel === 3 && !track.isMelody && transposed <= 55) engine.triggerNote(transposed - 12, durSec, time + 0.008, note.velocity * 0.65); }, `${Math.round(note.beat * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }); for (let b = 0; b < introPlan.bars * beatsPerBar; b++) { const bar = Math.floor(b / beatsPerBar) + 1; const beat = b % beatsPerBar + 1; const id = Tone.Transport.schedule(time => { Tone.Draw.schedule(() => { document.getElementById('introStatus').textContent = `전주 중 · ${bar}/${introPlan.bars}마디`; document.getElementById('positionDisplay').textContent = `전주 ${bar}마디 · ${beat}박`; }, time); }, `${Math.round(b * quarterNotesPerBeat * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }
       const beatSec = 60 / currentBpm;
 
       Tone.Transport.bpm.value = currentBpm;
       Tone.Transport.timeSignature = [beatsPerBar, currentSong.timeSigDen || 4];
 
-      // Schedule every MIDI note with sample-accurate Tone.Transport!
+      // Schedule intro from original notes, then the original song.
       currentSong.tracks.forEach(track => {
         track.notes.forEach(note => {
           const eventTime = note.beat * (60 / currentBpm); // Using Transport seconds mapped to 1 beat = quarter note
-          const ticks = Math.round(note.beat * Tone.Transport.PPQ);
+          const ticks = Math.round((note.beat + introPlan.beats) * Tone.Transport.PPQ);
           const id = Tone.Transport.schedule((time) => {
             if (!track.enabled) return;
             if (track.isMelody && !document.getElementById('melodyToggleCheck').checked) return;
@@ -871,10 +871,10 @@
       for (let b = 0; b < totalBeats; b++) {
         const barNum = Math.floor(b / beatsPerBar) + 1;
         const beatInBar = (b % beatsPerBar) + 1;
-        const ticks = Math.round(b * quarterNotesPerBeat * Tone.Transport.PPQ);
+        const ticks = Math.round((introPlan.beats + b * quarterNotesPerBeat) * Tone.Transport.PPQ);
 
         const id = Tone.Transport.schedule((time) => {
-          const isLastBeat = (beatInBar === beatsPerBar);
+          if (barNum === 1 && beatInBar === 1 && introActive) { introActive = false; applyLoopToTransport(); Tone.Draw.schedule(() => { document.getElementById('introStatus').textContent = '본곡 시작'; }, time); } const isLastBeat = (beatInBar === beatsPerBar);
 
           // If Key-Up is reserved, play the V7 pivot cue on the last beat of the bar!
           if (isLastBeat && queuedKeyUp > 0) {
@@ -925,22 +925,22 @@
 
     function applyLoopToTransport() {
       const beatsPerBar = currentSong.timeSigNum || 4; const quarterNotesPerBeat = 4 / (currentSong.timeSigDen || 4);
-      Tone.Transport.loop = true;
+      Tone.Transport.loop = IntroTimeline.shouldLoop(introActive);
       if (loopEnabled) {
-        const startTicks = Math.round((loopStartBar - 1) * beatsPerBar * quarterNotesPerBeat * Tone.Transport.PPQ);
-        const endTicks = Math.round(loopEndBar * beatsPerBar * quarterNotesPerBeat * Tone.Transport.PPQ);
+        const startTicks = Math.round(IntroTimeline.loopRange(currentSong, introPlan, true, loopStartBar, loopEndBar).start * Tone.Transport.PPQ);
+        const endTicks = Math.round(IntroTimeline.loopRange(currentSong, introPlan, true, loopStartBar, loopEndBar).end * Tone.Transport.PPQ);
         Tone.Transport.loopStart = `${startTicks}i`;
         Tone.Transport.loopEnd = `${endTicks}i`;
       } else {
-        Tone.Transport.loopStart = '0i';
-        Tone.Transport.loopEnd = `${Math.round(currentSong.totalBars * beatsPerBar * quarterNotesPerBeat * Tone.Transport.PPQ)}i`;
+        Tone.Transport.loopStart = `${Math.round(introPlan.beats * Tone.Transport.PPQ)}i`;
+        Tone.Transport.loopEnd = `${Math.round((introPlan.beats + currentSong.totalBars * beatsPerBar * quarterNotesPerBeat) * Tone.Transport.PPQ)}i`;
       }
     }
 
     async function startTransport() {
       await engine.ensureStarted();
       if (isPrayerLoop) stopPrayerLoop();
-      if (scheduledEventIds.length === 0) scheduleSongOnTransport();
+      if (scheduledEventIds.length === 0) scheduleSongOnTransport(); if (Tone.Transport.ticks === 0 && introPlan.beats > 0) { introActive = true; applyLoopToTransport(); document.getElementById('introStatus').textContent = '전주 중'; }
       Tone.Transport.bpm.value = currentBpm;
       Tone.Transport.start();
       isPlaying = true;
@@ -954,9 +954,9 @@
       updatePlayUI();
     }
 
-    function jumpToBar(barNum) {
+    function jumpToBar(barNum) { engine.releaseAll(); introActive = false; applyLoopToTransport();
       const beatsPerBar = currentSong.timeSigNum || 4; const quarterNotesPerBeat = 4 / (currentSong.timeSigDen || 4);
-      const ticks = Math.round((barNum - 1) * beatsPerBar * quarterNotesPerBeat * Tone.Transport.PPQ);
+      const ticks = Math.round(IntroTimeline.jumpBeat(introPlan, barNum) * Tone.Transport.PPQ); introActive = false; document.getElementById('introStatus').textContent = '본곡';
       Tone.Transport.ticks = ticks;
       currentBar = barNum;
       currentBeatInBar = 1;
@@ -1010,7 +1010,7 @@
       stopPrayerLoop();
       Tone.Transport.stop();
       Tone.Transport.ticks = 0;
-      currentSong = songObj;
+      currentSong = songObj; introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked); introActive = false; document.getElementById('introStatus').textContent = '본곡 대기';
       transposeSemis = 0;
       currentBpm = songObj.bpm || 72;
       currentBar = 1;
@@ -1277,7 +1277,7 @@
       if (e.dataTransfer.files && e.dataTransfer.files[0]) handleMidiFile(e.dataTransfer.files[0]);
     });
 
-    document.getElementById('presetSelect').addEventListener('change', (e) => {
+    document.getElementById('introEnabledCheck').addEventListener('change', () => { stopTransport(); Tone.Transport.stop(); Tone.Transport.ticks = 0; introActive = false; introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked); document.getElementById('introStatus').textContent = '본곡 대기'; currentBar = 1; currentBeatInBar = 1; updatePositionUI(1, 1); scheduleSongOnTransport(); }); document.getElementById('presetSelect').addEventListener('change', (e) => {
       if (e.target.value === 'amazing-grace') loadSongObject(buildAmazingGrace16Bars());
       else loadSongObject(buildHowGreatThouArt16Bars());
     });
