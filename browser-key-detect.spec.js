@@ -32,6 +32,7 @@ test('built-in songs show auto-detected key matching the declared key', async({p
   await expect(page.locator('#keyDisplay')).toHaveText('G (0)');
   await expect(page.locator('#keyDetectLabel')).toContainText('자동 감지: G major (신뢰도 높음)');
   await expect(page.locator('#keyDetectLabel')).toContainText('내장 지정 키 G와 일치');
+  await expect(page.locator('#keyBaseControl')).toBeHidden();
   expect(await page.evaluate(()=>({key:currentKeyDetection.result.keyName,mode:currentKeyDetection.result.mode,matches:currentKeyDetection.declaredMatches,source:currentKeyDetection.source,baseKey:currentSong.baseKey}))).toEqual({key:'G',mode:'major',matches:true,source:'builtin',baseKey:'G'});
 
   await page.selectOption('#presetSelect','how-great');
@@ -72,6 +73,8 @@ test('uploaded MIDI applies the detected key to key state and worship pad', asyn
   await expect(page.locator('#keyDisplay')).toHaveText('D (0)');
   await expect(page.locator('#padKeyText')).toHaveText('D');
   await expect(page.locator('#keyDetectLabel')).toContainText('자동 감지: D major (신뢰도 높음)');
+  await expect(page.locator('#keyBaseControl')).toBeVisible();
+  expect(await page.locator('#keyBaseSelect').inputValue()).toBe('D');
   expect(await page.evaluate(()=>({baseKey:currentSong.baseKey,source:currentSong.keySource,detected:currentSong.keyDetection.displayName,semi:getCurrentKeySemi(),name:getCurrentKeyName(),tracks:currentSong.tracks.length,notes:currentSong.tracks[0].notes.length,drums:currentSong.tracks.some(t=>t.notes.some(n=>n.midi===72&&n.beat===3))}))).toEqual({baseKey:'D',source:'detected',detected:'D major',semi:2,name:'D',tracks:1,notes:6,drums:false});
 
   // Worship pad starts on the detected key (D): D2 D3 A3 D4 E4.
@@ -101,4 +104,44 @@ test('low confidence or insufficient upload shows the safe fallback', async({pag
   await expect(page.locator('#keyDetectLabel')).toContainText('기본 C키로 시작');
   await expect(page.locator('#keyDisplay')).toHaveText('C (0)');
   expect(await page.evaluate(()=>({detection:currentSong.keyDetection,source:currentSong.keySource,baseKey:currentSong.baseKey}))).toEqual({detection:null,source:'default',baseKey:'C'});
+});
+
+test('base key select corrects the detected key without transposing MIDI playback', async({page})=>{
+  // Chromatic run: the automatic detection is a low-confidence tie, so the user overrides the base key.
+  const chromatic=Array.from({length:12},(_,i)=>({tick:i*480,midi:60+i,duration:480}));
+  await page.setInputFiles('#midiFileInput',{name:'chromatic.mid',mimeType:'audio/midi',buffer:midiFile([noteEvents(chromatic,0)])});
+  await expect(page.locator('#songTitleLabel')).toHaveText('chromatic');
+  await expect(page.locator('#keyBaseControl')).toBeVisible();
+  await expect(page.locator('#keyBaseSelect')).toHaveValue('C');
+
+  await page.selectOption('#keyBaseSelect','D');
+  await expect(page.locator('#keyDisplay')).toHaveText('D (0)');
+  await expect(page.locator('#padKeyText')).toHaveText('D');
+  await expect(page.locator('#keyDetectLabel')).toContainText('자동 감지: C major (신뢰도 낮음)');
+  await expect(page.locator('#keyDetectLabel')).toContainText('수동 기준 키 D 적용 중');
+  expect(await page.evaluate(()=>({base:currentSong.baseKey,semi:getCurrentKeySemi(),override:keyBaseOverride,notes:currentSong.tracks[0].notes.map(n=>n.midi)}))).toEqual({base:'D',semi:2,override:'D',notes:[60,61,62,63,64,65,66,67,68,69,70,71]});
+
+  // Pad follows the corrected base key, while MIDI notes keep their original pitches.
+  await page.click('#worshipPadBtn');
+  await expect.poll(()=>page.evaluate(()=>engine.padActive)).toBe(true);
+  expect(await page.evaluate(()=>engine.padNotes)).toEqual(['D2','D3','A3','D4','E4']);
+  await page.click('#worshipPadBtn');
+
+  // Transposition still composes on top of the corrected base key.
+  await page.click('#keyUpBtn');
+  await expect(page.locator('#keyDisplay')).toHaveText('Eb (+1)');
+  await expect(page.locator('#keyDetectLabel')).toContainText('수동 조옮김 +1 → 현재 Eb키');
+  await page.uncheck('#introEnabledCheck');
+  await page.check('#introEnabledCheck');
+  await expect(page.locator('#keyDisplay')).toHaveText('Eb (+1)');
+  expect(await page.evaluate(()=>({base:currentSong.baseKey,notes:currentSong.tracks[0].notes.map(n=>n.midi)}))).toEqual({base:'D',notes:[60,61,62,63,64,65,66,67,68,69,70,71]});
+
+  // Loading another song resets the manual override.
+  await page.setInputFiles('#midiFileInput',{name:'one-note.mid',mimeType:'audio/midi',buffer:midiFile([noteEvents([{tick:0,midi:62,duration:480}],0)])});
+  await expect(page.locator('#songTitleLabel')).toHaveText('one-note');
+  await expect(page.locator('#keyDetectLabel')).toContainText('기본 C키로 시작');
+  await expect(page.locator('#keyDisplay')).toHaveText('C (0)');
+  await page.selectOption('#keyBaseSelect','A');
+  await expect(page.locator('#keyDetectLabel')).toContainText('수동 기준 키 A 사용');
+  await expect(page.locator('#keyDisplay')).toHaveText('A (0)');
 });

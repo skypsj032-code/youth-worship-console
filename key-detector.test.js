@@ -362,8 +362,11 @@ test('index.html loads key-detector.js and wires the detection UI', () => {
   assert.ok(html.indexOf('<script src="key-detector.js"></script>') < html.indexOf('<style>'));
 
   assert.ok(html.includes('id="keyDetectLabel"'));
+  assert.ok(html.includes('id="keyBaseControl"'));
+  assert.ok(html.includes('id="keyBaseSelect"'));
   assert.ok(html.includes('KeyDetector.detectKey'));
   assert.ok(html.includes('currentKeyDetection'));
+  assert.ok(html.includes('keyBaseOverride'));
   assert.ok(html.includes("keySource: 'builtin'"));
   assert.ok(html.includes("keySource: keyDetection ? 'detected' : 'default'"));
 

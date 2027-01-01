@@ -196,7 +196,13 @@
           <div class="min-w-0">
             <p id="songTitleLabel" class="text-sm font-bold text-white truncate">나 같은 죄인 살리신 (16마디 정식 편곡)</p>
             <p id="songStatsLabel" class="text-[11px] text-slate-400">총 16마디 · 오른손 멜로디 + 왼손 반주 · .mid 파일을 여기에 끌어다 놓을 수 있습니다</p>
-            <p id="keyDetectLabel" class="text-[11px] text-slate-400 mt-0.5 leading-snug" aria-live="polite"></p>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+              <p id="keyDetectLabel" class="text-[11px] text-slate-400 leading-snug" aria-live="polite"></p>
+              <label id="keyBaseControl" style="display:none" class="items-center gap-1 text-[11px] text-slate-400 leading-snug">
+                <span>기준 키</span>
+                <select id="keyBaseSelect" aria-label="기준 키 직접 선택" class="bg-slate-900 border border-slate-700 rounded-md px-1.5 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-amber-500/60"></select>
+              </label>
+            </div>
           </div>
           <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700">
             <input id="melodyToggleCheck" type="checkbox" checked class="accent-amber-500 rounded" />
@@ -803,6 +809,7 @@
     let currentSong = buildAmazingGrace16Bars();
     let transposeSemis = 0;
     let currentKeyDetection = null;
+    let keyBaseOverride = null;
     let currentBpm = currentSong.bpm;
     let dynamicsLevel = 2; // 1: Gentle, 2: Standard, 3: Strong
     let isPlaying = false;
@@ -851,21 +858,25 @@
     function keyDetectionSummary(info) {
       if (!info) return '';
       const r = info.result;
+      const uploaded = info.source !== 'builtin';
       if (!r) {
-        return info.source === 'builtin'
-          ? `키 자동 감지 불가 — 내장 지정 키 ${info.declaredKey} 사용`
-          : `키 자동 감지 불가 (음표 부족) — 기본 ${info.declaredKey}키로 시작`;
+        if (!uploaded) return `키 자동 감지 불가 — 내장 지정 키 ${info.declaredKey} 사용`;
+        return keyBaseOverride
+          ? `키 자동 감지 불가 (음표 부족) — 수동 기준 키 ${currentSong.baseKey} 사용`
+          : `키 자동 감지 불가 (음표 부족) — 기본 ${info.declaredKey}키로 시작 · 기준 키를 직접 선택하세요`;
       }
       const levelKo = { high: '높음', medium: '보통', low: '낮음' }[r.level] || '낮음';
       const base = `자동 감지: ${r.displayName} (신뢰도 ${levelKo})`;
-      if (info.source === 'builtin') {
+      if (!uploaded) {
         return info.declaredMatches
           ? `${base} · 내장 지정 키 ${info.declaredKey}와 일치`
           : `${base} · 내장 지정 키 ${info.declaredKey}와 다름(지정 키 사용)`;
       }
-      if (r.tied) return `${base} · 동률 후보 있음 — -/+로 보정 권장`;
-      if (r.level === 'low') return `${base} · 2위 ${r.runnerUp.displayName}와 근접 — -/+로 보정 권장`;
-      return `${base} · -/+로 조옮김`;
+      // 기준 키 선택으로 감지 오류를 바로잡을 수 있다(재생 음정은 그대로, 패드·V7 기준 키만 변경)
+      if (keyBaseOverride) return `${base} · 수동 기준 키 ${currentSong.baseKey} 적용 중`;
+      if (r.tied) return `${base} · 동률 후보 있음 — 기준 키를 직접 선택하세요`;
+      if (r.level === 'low') return `${base} · 2위 ${r.runnerUp.displayName}와 근접 — 기준 키를 직접 선택하세요`;
+      return base;
     }
 
     function updateKeyDetectionUI() {
@@ -874,6 +885,12 @@
       const info = currentKeyDetection;
       if (!info) { el.textContent = ''; return; }
       const r = info.result;
+      const uploaded = info.source !== 'builtin';
+      const baseControl = document.getElementById('keyBaseControl');
+      const baseSelect = document.getElementById('keyBaseSelect');
+      if (baseControl) baseControl.style.display = uploaded ? 'inline-flex' : 'none';
+      if (baseSelect && NOTE_TO_SEMI[currentSong.baseKey] !== undefined) baseSelect.value = currentSong.baseKey;
+
       let text = keyDetectionSummary(info);
       if (r && transposeSemis !== 0) {
         const sign = transposeSemis > 0 ? `+${transposeSemis}` : String(transposeSemis);
@@ -883,10 +900,10 @@
       el.title = r
         ? `상위 후보: ${r.candidates.slice(0, 3).map(c => `${c.displayName} ${c.score.toFixed(2)}`).join(', ')}`
         : '';
-      const warn = (r && r.level === 'low') || (r && info.source === 'builtin' && !info.declaredMatches);
+      const warn = (r && r.level === 'low' && !(uploaded && keyBaseOverride)) || (r && !uploaded && !info.declaredMatches);
       el.className = warn
-        ? 'text-[11px] text-rose-300/80 mt-0.5 leading-snug'
-        : (r ? 'text-[11px] text-amber-300/80 mt-0.5 leading-snug' : 'text-[11px] text-slate-400 mt-0.5 leading-snug');
+        ? 'text-[11px] text-rose-300/80 leading-snug'
+        : (r ? 'text-[11px] text-amber-300/80 leading-snug' : 'text-[11px] text-slate-400 leading-snug');
     }
 
     function showToast(msg) {
@@ -1101,6 +1118,7 @@
       currentSong = songObj; introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked); introActive = false; document.getElementById('introStatus').textContent = '본곡 대기';
       transposeSemis = 0;
       currentKeyDetection = resolveKeyDetection(songObj);
+      keyBaseOverride = null;
       currentBpm = songObj.bpm || 72;
       currentBar = 1;
       currentBeatInBar = 1;
@@ -1395,6 +1413,28 @@
       updateKeyUI();
       if (engine.padActive) engine.startPad(getCurrentKeySemi());
     });
+
+    // 업로드 곡의 감지 키가 틀렸을 때 MIDI 재생 음정은 그대로 두고 패드·V7·키 표시의 기준 키만 바꾼다.
+    (function initKeyBaseSelect() {
+      const sel = document.getElementById('keyBaseSelect');
+      if (!sel) return;
+      KEYS.forEach(k => {
+        const opt = document.createElement('option');
+        opt.value = k;
+        opt.textContent = k;
+        sel.appendChild(opt);
+      });
+      sel.addEventListener('change', (e) => {
+        const value = e.target.value;
+        if (NOTE_TO_SEMI[value] === undefined) return;
+        currentSong.baseKey = value;
+        const detectedKey = currentKeyDetection && currentKeyDetection.result ? currentKeyDetection.result.keyName : null;
+        keyBaseOverride = value !== detectedKey ? value : null;
+        updateKeyUI();
+        if (engine.padActive) engine.startPad(getCurrentKeySemi());
+        showToast(`기준 키를 ${value}로 바꿨습니다 · MIDI 재생 음정은 그대로`);
+      });
+    })();
 
     document.getElementById('bpmDownBtn').addEventListener('click', () => {
       currentBpm = Math.max(45, currentBpm - 2);
