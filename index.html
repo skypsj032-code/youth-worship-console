@@ -173,7 +173,7 @@
               <i data-lucide="play" class="w-4 h-4 fill-current"></i>
               <span id="playPauseText">반주 시작</span>
             </button>
-            <label class="text-xs text-sky-200"><input id="countInEnabledCheck" type="checkbox" checked> 예비박</label><span id="countInStatus" aria-live="polite" class="text-xs text-sky-300"></span><label class="text-xs text-amber-200"><input id="introEnabledCheck" type="checkbox" checked> 전주 사용 (최대 4마디)</label><span id="introStatus" aria-live="polite" class="text-xs text-amber-300">본곡 대기</span><button id="restartBtn" type="button" class="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition">
+            <label class="text-xs text-sky-200"><input id="countInEnabledCheck" type="checkbox" checked> 예비박</label><span id="countInStatus" aria-live="polite" class="text-xs text-sky-300"></span><label class="text-xs text-amber-200"><input id="introEnabledCheck" type="checkbox" checked> 전주 사용</label><span id="introStatus" aria-live="polite" class="text-xs text-amber-300">본곡 대기</span><button id="restartBtn" type="button" class="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold px-3 py-2 rounded-xl transition">
               <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
               <span>처음으로</span>
             </button>
@@ -189,6 +189,28 @@
               <span id="timeSigDisplay" class="text-xs font-bold text-sky-300">3/4</span>
             </div>
           </div>
+        </div>
+
+        <!-- Intro length / range controls -->
+        <div class="flex flex-wrap items-center gap-2 text-[11px] text-amber-200/90 bg-amber-500/5 border border-amber-500/20 rounded-xl px-3 py-1.5">
+          <span class="font-semibold text-amber-300">전주 구간</span>
+          <select id="introPresetSelect" aria-label="전주 길이 프리셋" class="bg-slate-900 border border-slate-700 rounded-md px-1.5 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-amber-500/60">
+            <option value="2">2마디</option>
+            <option value="4" selected>4마디</option>
+            <option value="8">8마디</option>
+            <option value="last4">마지막 4마디</option>
+            <option value="custom">직접 지정</option>
+          </select>
+          <label class="inline-flex items-center gap-1">시작
+            <input id="introStartBarInput" type="number" min="1" max="16" step="1" value="1" inputmode="numeric" aria-label="전주 시작 마디" class="w-12 bg-slate-900 border border-slate-700 rounded-md px-1 py-0.5 text-center text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-amber-500/60">
+            <span>마디</span>
+          </label>
+          <span>~</span>
+          <label class="inline-flex items-center gap-1">끝
+            <input id="introEndBarInput" type="number" min="1" max="16" step="1" value="4" inputmode="numeric" aria-label="전주 끝 마디" class="w-12 bg-slate-900 border border-slate-700 rounded-md px-1 py-0.5 text-center text-[11px] text-slate-200 focus:outline-none focus:ring-1 focus:ring-amber-500/60">
+            <span>마디</span>
+          </label>
+          <span id="introRangePreview" class="text-amber-300/80">원곡 1~4마디 (4마디)</span>
         </div>
 
         <!-- Song Title & Drop Hint -->
@@ -223,6 +245,14 @@
               </button>
               <select id="loopRangeSelect" aria-label="반복 구간 선택" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">
               </select>
+              <label class="inline-flex items-center gap-1 text-slate-300">A
+                <input id="loopStartBarInput" type="number" min="1" max="16" step="1" value="1" inputmode="numeric" aria-label="반복 시작 마디 A" class="w-11 bg-slate-900 border border-slate-700 rounded-md px-1 py-0.5 text-center text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-amber-500/60">
+              </label>
+              <span class="text-slate-500">~</span>
+              <label class="inline-flex items-center gap-1 text-slate-300">B
+                <input id="loopEndBarInput" type="number" min="1" max="16" step="1" value="4" inputmode="numeric" aria-label="반복 끝 마디 B" class="w-11 bg-slate-900 border border-slate-700 rounded-md px-1 py-0.5 text-center text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-amber-500/60">
+              </label>
+              <span class="text-slate-400">마디</span>
             </div>
           </div>
 
@@ -817,6 +847,10 @@
     let loopEnabled = false;
     let loopStartBar = 1;
     let loopEndBar = 4;
+    // Intro length/range selection: '2' | '4' | '8' | 'last4' | 'custom' (custom uses introStartBar..introEndBar)
+    let introPreset = '4';
+    let introStartBar = 1;
+    let introEndBar = 4;
 
     let currentBar = 1;
     let currentBeatInBar = 1;
@@ -926,6 +960,10 @@
     // Last bar boundary whose conductor callback has already run. Intro bars use ids 1..introPlan.bars,
     // body bars use introPlan.bars + barNum so both ranges stay distinct and ordered.
     let lastBoundaryId = 0;
+    // jumpToBar lands on beat 1 of the target bar; that landing must not consume a queued cue.
+    // Every other beat-1 callback is a real boundary, including a 1-bar A-B loop (A === B)
+    // that repeats the same bar id on each wrap.
+    let skipNextBoundaryCue = false;
 
     // Conductor cue handling shared by intro bar boundaries and body bar boundaries.
     // Returns true when a queued ending fired (the caller skips its UI draw for that beat).
@@ -938,32 +976,40 @@
         engine.playPivotKeyUpCue(targetSemi, currentBpm, time);
       }
 
-      // Execute Key-Up or Ending right on Beat 1 of the next bar (intro bars included)
-      if (beatInBar === 1 && boundaryId !== lastBoundaryId) {
-        if (queuedEnding) {
-          queuedEnding = false;
-          Tone.Draw.schedule(() => {
-            stopTransport();
-            engine.playRitardEnding(getCurrentKeySemi());
-            updateCueStatusUI();
-            setTimeout(() => { if (engine.padActive) toggleWorshipPad(false); }, 3200);
-            showToast('자연스럽게 느려지며 엔딩을 마무리했습니다 🕊️');
-          }, time);
-          return true;
+      // Execute Key-Up or Ending right on Beat 1 of the next bar (intro bars included).
+      // A 1-bar loop replays the same bar's beat-1 callback on every wrap, so gate on the jump
+      // landing flag instead of comparing boundary ids (which are equal when A === B).
+      if (beatInBar === 1) {
+        const landedFromJump = skipNextBoundaryCue;
+        skipNextBoundaryCue = false;
+        if (!landedFromJump) {
+          if (queuedEnding) {
+            queuedEnding = false;
+            Tone.Draw.schedule(() => {
+              stopTransport();
+              engine.playRitardEnding(getCurrentKeySemi());
+              updateCueStatusUI();
+              setTimeout(() => { if (engine.padActive) toggleWorshipPad(false); }, 3200);
+              showToast('자연스럽게 느려지며 엔딩을 마무리했습니다 🕊️');
+            }, time);
+            return true;
+          }
+          if (queuedKeyUp > 0) {
+            const jump = queuedKeyUp;
+            queuedKeyUp = 0;
+            transposeSemis = ((transposeSemis + jump + 12) % 24) - 12;
+            if (transposeSemis < -6) transposeSemis += 12;
+            Tone.Draw.schedule(() => {
+              if (jump === 2) { dynamicsLevel = 3; updateDynamicsUI(); }
+              updateKeyUI();
+              updateCueStatusUI();
+              if (engine.padActive) engine.startPad(getCurrentKeySemi());
+              showToast(`🚀 키업 완료! ${getCurrentKeyName()} Key`);
+            }, time);
+          }
         }
-        if (queuedKeyUp > 0) {
-          const jump = queuedKeyUp;
-          queuedKeyUp = 0;
-          transposeSemis = ((transposeSemis + jump + 12) % 24) - 12;
-          if (transposeSemis < -6) transposeSemis += 12;
-          Tone.Draw.schedule(() => {
-            if (jump === 2) { dynamicsLevel = 3; updateDynamicsUI(); }
-            updateKeyUI();
-            updateCueStatusUI();
-            if (engine.padActive) engine.startPad(getCurrentKeySemi());
-            showToast(`🚀 키업 완료! ${getCurrentKeyName()} Key`);
-          }, time);
-        }
+      } else {
+        skipNextBoundaryCue = false;
       }
 
       lastBoundaryId = boundaryId;
@@ -974,7 +1020,7 @@
     function scheduleSongOnTransport() { /* intro events registered after old events are cleared below */
       clearTransportEvents(); countPlan=IntroTimeline.countInPlan(currentSong,document.getElementById('countInEnabledCheck').checked); const countOffset=countPlan.durationQuarterNotes; countPlan.clicks.forEach((beat,i)=>{const id=Tone.Transport.schedule(time=>{if(!countActive)return;const generation=countGeneration;countClick(time,i===0);Tone.Draw.schedule(()=>{if(countActive&&generation===countGeneration)document.getElementById('countInStatus').textContent=`예비박 ${i+1}/${countPlan.count}`;},time);},`${Math.round(beat*Tone.Transport.PPQ)}i`);scheduledEventIds.push(id);}); if(countOffset){const id=Tone.Transport.schedule(time=>{if(!countActive)return;countActive=false;const generation=countGeneration;Tone.Draw.schedule(()=>{if(generation===countGeneration)document.getElementById('countInStatus').textContent='';},time);if(!introActive)applyLoopToTransport();},`${Math.round(countOffset*Tone.Transport.PPQ)}i`);scheduledEventIds.push(id);}
       const beatsPerBar = currentSong.timeSigNum || 4; const quarterNotesPerBeat = 4 / (currentSong.timeSigDen || 4);
-                  const totalBeats = currentSong.totalBars * beatsPerBar; IntroTimeline.introNotes(currentSong, introPlan).forEach(note => { const track = currentSong.tracks[note.trackIndex]; const id = Tone.Transport.schedule(time => { if (!track.enabled) return; const velMult = dynamicsLevel === 1 ? 0.62 : (dynamicsLevel === 2 ? 0.92 : 1.18); const durSec = note.durationBeats * (60 / currentBpm); const transposed = note.midi + transposeSemis; engine.triggerNote(transposed, durSec, time, note.velocity * velMult); if (dynamicsLevel === 3 && !track.isMelody && transposed <= 55) engine.triggerNote(transposed - 12, durSec, time + 0.008, note.velocity * 0.65); }, `${Math.round((note.beat + countOffset) * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }); for (let b = 0; b < introPlan.bars * beatsPerBar; b++) { const bar = Math.floor(b / beatsPerBar) + 1; const beat = b % beatsPerBar + 1; const id = Tone.Transport.schedule(time => { if (runConductorBeat(time, bar, beat, beatsPerBar)) return; Tone.Draw.schedule(() => { if (!introActive) return; document.getElementById('introStatus').textContent = `전주 중 · ${bar}/${introPlan.bars}마디`; document.getElementById('positionDisplay').textContent = `전주 ${bar}마디 · ${beat}박`; }, time); }, `${Math.round((countOffset + b * quarterNotesPerBeat) * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }
+                  const totalBeats = currentSong.totalBars * beatsPerBar; IntroTimeline.introNotes(currentSong, introPlan).forEach(note => { const track = currentSong.tracks[note.trackIndex]; const id = Tone.Transport.schedule(time => { if (!track.enabled) return; const velMult = dynamicsLevel === 1 ? 0.62 : (dynamicsLevel === 2 ? 0.92 : 1.18); const durSec = note.durationBeats * (60 / currentBpm); const transposed = note.midi + transposeSemis; engine.triggerNote(transposed, durSec, time, note.velocity * velMult); if (dynamicsLevel === 3 && !track.isMelody && transposed <= 55) engine.triggerNote(transposed - 12, durSec, time + 0.008, note.velocity * 0.65); }, `${Math.round((note.beat + countOffset) * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }); for (let b = 0; b < introPlan.bars * beatsPerBar; b++) { const bar = Math.floor(b / beatsPerBar) + 1; const beat = b % beatsPerBar + 1; const id = Tone.Transport.schedule(time => { if (runConductorBeat(time, bar, beat, beatsPerBar)) return; Tone.Draw.schedule(() => { if (!introActive) return; const introFrom = introPlan.startBar || 1; const introTo = introPlan.endBar || introPlan.bars; document.getElementById('introStatus').textContent = `전주 중 (원곡 ${introFrom}~${introTo}마디) · ${bar}/${introPlan.bars}마디`; document.getElementById('positionDisplay').textContent = `전주 ${introFrom + bar - 1}마디 · ${beat}박`; }, time); }, `${Math.round((countOffset + b * quarterNotesPerBeat) * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }
       const beatSec = 60 / currentBpm;
 
       Tone.Transport.bpm.value = currentBpm;
@@ -1024,6 +1070,7 @@
       // Configure A-B Loop or End-of-Song Loop
       applyLoopToTransport();
       lastBoundaryId = 0;
+      skipNextBoundaryCue = false;
     }
 
     function applyLoopToTransport() {
@@ -1043,8 +1090,8 @@
     async function startTransport() {
       await engine.ensureStarted();
       if (isPrayerLoop) stopPrayerLoop();
-      if (Tone.Transport.ticks === 0) lastBoundaryId = 0;
-      if (scheduledEventIds.length === 0) scheduleSongOnTransport(); if (Tone.Transport.ticks === 0 && countPlan.enabled && !countActive) { countActive=true; countGeneration++; document.getElementById('countInStatus').textContent='예비박 준비'; applyLoopToTransport(); } if (Tone.Transport.ticks === 0 && introPlan.beats > 0) { introActive = true; applyLoopToTransport(); document.getElementById('introStatus').textContent = '전주 중'; }
+      if (Tone.Transport.ticks === 0) { lastBoundaryId = 0; skipNextBoundaryCue = false; }
+      if (scheduledEventIds.length === 0) scheduleSongOnTransport(); if (Tone.Transport.ticks === 0 && countPlan.enabled && !countActive) { countActive=true; countGeneration++; document.getElementById('countInStatus').textContent='예비박 준비'; applyLoopToTransport(); } if (Tone.Transport.ticks === 0 && introPlan.beats > 0) { introActive = true; applyLoopToTransport(); document.getElementById('introStatus').textContent = `전주 중 (원곡 ${introPlan.startBar || 1}~${introPlan.endBar || introPlan.bars}마디)`; }
       Tone.Transport.bpm.value = currentBpm;
       Tone.Transport.start();
       isPlaying = true;
@@ -1064,6 +1111,7 @@
       Tone.Transport.ticks = ticks;
       currentBar = barNum;
       lastBoundaryId = introPlan.bars + barNum;
+      skipNextBoundaryCue = true;
       currentBeatInBar = 1;
       updatePositionUI(barNum, 1);
     }
@@ -1115,7 +1163,7 @@
       stopPrayerLoop();
       Tone.Transport.stop();
       Tone.Transport.ticks = 0;
-      currentSong = songObj; introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked); introActive = false; document.getElementById('introStatus').textContent = '본곡 대기';
+      currentSong = songObj; resetIntroSelection(); introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked, introPlanOptions()); introActive = false; document.getElementById('introStatus').textContent = '본곡 대기';
       transposeSemis = 0;
       currentKeyDetection = resolveKeyDetection(songObj);
       keyBaseOverride = null;
@@ -1135,9 +1183,9 @@
 
       updateKeyUI();
       updateCueStatusUI();
-      updateLoopUI();
       renderLoopRangeOptions();
-      renderMeasureGrid();
+      updateLoopUI();
+      syncIntroControls();
       renderTrackList();
       updatePositionUI(1, 1);
       scheduleSongOnTransport();
@@ -1216,12 +1264,139 @@
         opt.textContent = `${start}~${end}마디 반복`;
         sel.appendChild(opt);
       }
-      if (currentSong.totalBars >= 8) {
+      if (currentSong.totalBars > 12) {
         const opt8 = document.createElement('option');
         opt8.value = `9-${Math.min(16, currentSong.totalBars)}`;
         opt8.textContent = `후렴 (9~${Math.min(16, currentSong.totalBars)}마디)`;
         sel.appendChild(opt8);
       }
+      const optCustom = document.createElement('option');
+      optCustom.value = 'custom';
+      optCustom.textContent = '사용자 지정 (A~B)';
+      sel.appendChild(optCustom);
+    }
+
+    function clampBarInput(value, totalBars, fallback) {
+      const n = Math.round(Number(value));
+      if (!Number.isFinite(n)) return fallback;
+      return Math.min(Math.max(1, totalBars), Math.max(1, n));
+    }
+
+    // Reflect loopStartBar/loopEndBar into the A-B inputs and the preset select ('custom' when unmatched).
+    function syncLoopControls() {
+      const totalBars = Math.max(1, currentSong.totalBars || 1);
+      const startInput = document.getElementById('loopStartBarInput');
+      const endInput = document.getElementById('loopEndBarInput');
+      if (startInput) { startInput.max = String(totalBars); startInput.value = String(loopStartBar); }
+      if (endInput) { endInput.max = String(totalBars); endInput.value = String(loopEndBar); }
+      const sel = document.getElementById('loopRangeSelect');
+      if (sel) {
+        const value = `${loopStartBar}-${loopEndBar}`;
+        sel.value = [...sel.options].some(o => o.value === value) ? value : 'custom';
+      }
+    }
+
+    function onLoopBoundChange(which) {
+      const totalBars = Math.max(1, currentSong.totalBars || 1);
+      let s = loopStartBar, e = loopEndBar;
+      if (which === 'start') {
+        s = clampBarInput(document.getElementById('loopStartBarInput').value, totalBars, loopStartBar);
+        if (e < s) e = s;
+      } else {
+        e = clampBarInput(document.getElementById('loopEndBarInput').value, totalBars, loopEndBar);
+        if (s > e) s = e;
+      }
+      loopStartBar = s;
+      loopEndBar = e;
+      loopEnabled = true;
+      applyLoopToTransport();
+      updateLoopUI();
+      showToast(`${s}~${e}마디 구간 반복을 켰습니다`);
+    }
+
+    function matchIntroPreset(startBar, endBar) {
+      for (const preset of ['2', '4', '8', 'last4']) {
+        const r = IntroTimeline.presetRange(currentSong, preset);
+        if (r.startBar === startBar && r.endBar === endBar) return preset;
+      }
+      return 'custom';
+    }
+
+    function resetIntroSelection() {
+      introPreset = '4';
+      const r = IntroTimeline.presetRange(currentSong, introPreset);
+      introStartBar = r.startBar;
+      introEndBar = r.endBar;
+    }
+
+    function introPlanOptions() {
+      return { startBar: introStartBar, endBar: introEndBar };
+    }
+
+    function syncIntroControls() {
+      const totalBars = Math.max(1, currentSong.totalBars || 1);
+      const presetSel = document.getElementById('introPresetSelect');
+      const startInput = document.getElementById('introStartBarInput');
+      const endInput = document.getElementById('introEndBarInput');
+      if (presetSel) presetSel.value = introPreset;
+      if (startInput) { startInput.max = String(totalBars); startInput.value = String(introStartBar); }
+      if (endInput) { endInput.max = String(totalBars); endInput.value = String(introEndBar); }
+      const preview = document.getElementById('introRangePreview');
+      if (preview) preview.textContent = `원곡 ${introStartBar}~${introEndBar}마디 (${introEndBar - introStartBar + 1}마디)`;
+    }
+
+    // Intro changes always reschedule from the beginning so the new range is applied safely on the next play.
+    function applyIntroSettings(message) {
+      const wasPlaying = isPlaying || Tone.Transport.state === 'started';
+      resetCount();
+      stopTransport();
+      Tone.Transport.stop();
+      Tone.Transport.ticks = 0;
+      introActive = false;
+      introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked, introPlanOptions());
+      document.getElementById('introStatus').textContent = '본곡 대기';
+      currentBar = 1;
+      currentBeatInBar = 1;
+      updatePositionUI(1, 1);
+      syncIntroControls();
+      scheduleSongOnTransport();
+      if (message) showToast(wasPlaying ? `${message} · 재생을 멈추고 처음부터 적용합니다` : message);
+    }
+
+    function onIntroPresetChange(value) {
+      const next = ['2', '4', '8', 'last4', 'custom'].includes(value) ? value : '4';
+      introPreset = next;
+      if (next !== 'custom') {
+        const r = IntroTimeline.presetRange(currentSong, next);
+        introStartBar = r.startBar;
+        introEndBar = r.endBar;
+      } else {
+        const totalBars = Math.max(1, currentSong.totalBars || 1);
+        introStartBar = Math.min(Math.max(1, introStartBar), totalBars);
+        introEndBar = Math.min(Math.max(introEndBar, introStartBar), totalBars);
+      }
+      const len = introEndBar - introStartBar + 1;
+      const label = next === 'custom' ? '직접 지정' : (next === 'last4' ? '마지막 4마디' : `${next}마디`);
+      applyIntroSettings(`전주 ${introStartBar}~${introEndBar}마디 (${len}마디 · ${label})로 설정했습니다`);
+    }
+
+    function onIntroBoundChange(which) {
+      const totalBars = Math.max(1, currentSong.totalBars || 1);
+      let s = introStartBar, e = introEndBar;
+      if (which === 'start') {
+        s = clampBarInput(document.getElementById('introStartBarInput').value, totalBars, introStartBar);
+        if (e < s) e = s;
+      } else {
+        e = clampBarInput(document.getElementById('introEndBarInput').value, totalBars, introEndBar);
+        if (s > e) s = e;
+      }
+      introStartBar = s;
+      introEndBar = e;
+      introPreset = matchIntroPreset(s, e);
+      const len = e - s + 1;
+      applyIntroSettings(introPreset === 'custom'
+        ? `전주 ${s}~${e}마디 (${len}마디) 직접 지정`
+        : `전주 ${s}~${e}마디 (${len}마디)로 설정했습니다`);
     }
 
     function updateLoopUI() {
@@ -1234,6 +1409,7 @@
         btn.textContent = '구간 반복 OFF';
         btn.className = 'px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 font-semibold transition';
       }
+      syncLoopControls();
       renderMeasureGrid();
     }
 
@@ -1387,7 +1563,7 @@
       if (e.dataTransfer.files && e.dataTransfer.files[0]) handleMidiFile(e.dataTransfer.files[0]);
     });
 
-    document.getElementById('countInEnabledCheck').addEventListener('change',()=>{resetCount();stopTransport();Tone.Transport.stop();Tone.Transport.ticks=0;introActive=false;currentBar=1;currentBeatInBar=1;document.getElementById('introStatus').textContent='본곡 대기';updatePositionUI(1,1);scheduleSongOnTransport();}); document.getElementById('introEnabledCheck').addEventListener('change', () => { resetCount(); stopTransport(); Tone.Transport.stop(); Tone.Transport.ticks = 0; introActive = false; introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked); document.getElementById('introStatus').textContent = '본곡 대기'; currentBar = 1; currentBeatInBar = 1; updatePositionUI(1, 1); scheduleSongOnTransport(); }); document.getElementById('presetSelect').addEventListener('change', (e) => {
+    document.getElementById('countInEnabledCheck').addEventListener('change',()=>{resetCount();stopTransport();Tone.Transport.stop();Tone.Transport.ticks=0;introActive=false;currentBar=1;currentBeatInBar=1;document.getElementById('introStatus').textContent='본곡 대기';updatePositionUI(1,1);scheduleSongOnTransport();}); document.getElementById('introEnabledCheck').addEventListener('change', () => { resetCount(); stopTransport(); Tone.Transport.stop(); Tone.Transport.ticks = 0; introActive = false; introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked, introPlanOptions()); document.getElementById('introStatus').textContent = '본곡 대기'; currentBar = 1; currentBeatInBar = 1; updatePositionUI(1, 1); syncIntroControls(); scheduleSongOnTransport(); }); document.getElementById('presetSelect').addEventListener('change', (e) => {
       if (e.target.value === 'amazing-grace') loadSongObject(buildAmazingGrace16Bars());
       else loadSongObject(buildHowGreatThouArt16Bars());
     });
@@ -1463,6 +1639,11 @@
     });
 
     document.getElementById('loopRangeSelect').addEventListener('change', (e) => {
+      if (e.target.value === 'custom') {
+        const startInput = document.getElementById('loopStartBarInput');
+        if (startInput) startInput.focus();
+        return;
+      }
       const [s, en] = e.target.value.split('-').map(Number);
       loopStartBar = s;
       loopEndBar = en;
@@ -1470,6 +1651,32 @@
       applyLoopToTransport();
       updateLoopUI();
       showToast(`${s}~${en}마디 반복이 설정되었습니다`);
+    });
+
+    document.getElementById('loopStartBarInput').addEventListener('change', (e) => {
+      const totalBars = Math.max(1, currentSong.totalBars || 1);
+      e.target.value = String(clampBarInput(e.target.value, totalBars, loopStartBar));
+      onLoopBoundChange('start');
+    });
+
+    document.getElementById('loopEndBarInput').addEventListener('change', (e) => {
+      const totalBars = Math.max(1, currentSong.totalBars || 1);
+      e.target.value = String(clampBarInput(e.target.value, totalBars, loopEndBar));
+      onLoopBoundChange('end');
+    });
+
+    document.getElementById('introPresetSelect').addEventListener('change', (e) => onIntroPresetChange(e.target.value));
+
+    document.getElementById('introStartBarInput').addEventListener('change', (e) => {
+      const totalBars = Math.max(1, currentSong.totalBars || 1);
+      e.target.value = String(clampBarInput(e.target.value, totalBars, introStartBar));
+      onIntroBoundChange('start');
+    });
+
+    document.getElementById('introEndBarInput').addEventListener('change', (e) => {
+      const totalBars = Math.max(1, currentSong.totalBars || 1);
+      e.target.value = String(clampBarInput(e.target.value, totalBars, introEndBar));
+      onIntroBoundChange('end');
     });
 
     document.querySelectorAll('.dyn-btn').forEach(btn => {
