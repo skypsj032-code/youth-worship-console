@@ -703,6 +703,73 @@ test('rapid deletes while a save is pending remove the visible songs, not stale 
   expect(errors).toEqual([]);
 });
 
+test('deleting the active song loads its replacement immediately and never stops playback restarted during a pending save', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+
+  await page.fill('#setlistNameInput', '활성 곡 삭제');
+  await page.click('#setlistAddCurrentBtn');
+  await page.selectOption('#presetSelect', 'how-great');
+  await page.click('#setlistAddCurrentBtn');
+  await page.selectOption('#presetSelect', 'amazing-grace');
+  await page.click('#setlistAddCurrentBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(3);
+  await expect(page.locator('#setlistPosition')).toHaveText('3 / 3곡');
+
+  await page.evaluate(() => {
+    const original = setlistStore.saveSetlist.bind(setlistStore);
+    window.__pendingSaves = [];
+    setlistStore.saveSetlist = (record) => new Promise((resolve, reject) => {
+      window.__pendingSaves.push(() => original(record).then(resolve, reject));
+    });
+    window.__releaseNextSave = () => {
+      const release = window.__pendingSaves.shift();
+      if (release) release();
+      return !!release;
+    };
+  });
+
+  // Delete the active third song (C) while the save is delayed.
+  await page.locator('#setlistItems .setlist-item[data-index="2"] [data-action="remove"]').click();
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(2);
+  await expect(page.locator('#setlistPosition')).toHaveText('2 / 2곡');
+  await expect(page.locator('#songTitleLabel')).toHaveText(HOW_GREAT);
+  await expect.poll(() => page.evaluate(() => window.__pendingSaves.length)).toBe(1);
+
+  // While the deletion save is still pending, the user picks another song and starts playing.
+  await page.locator('#setlistItems .setlist-item[data-index="0"] [data-action="load"]').click();
+  await expect(page.locator('#songTitleLabel')).toHaveText(AMAZING);
+  await expect(page.locator('#setlistPosition')).toHaveText('1 / 2곡');
+  await page.click('#playPauseBtn');
+  await expect.poll(() => page.evaluate(() => isPlaying && Tone.Transport.state === 'started')).toBe(true);
+  await page.waitForTimeout(650);
+  const ticksBefore = await page.evaluate(() => Tone.Transport.ticks);
+  expect(ticksBefore).toBeGreaterThan(0);
+
+  // The delayed save completing must not re-activate the replacement song or stop playback.
+  await page.evaluate(() => window.__releaseNextSave());
+  await expect.poll(() => page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    const list = await s.listSetlists();
+    return list.length === 1 && list[0].items.length === 2;
+  }), { timeout: 5000 }).toBe(true);
+  await page.waitForTimeout(500);
+  const afterSave = await page.evaluate(() => ({
+    isPlaying,
+    state: Tone.Transport.state,
+    ticks: Tone.Transport.ticks,
+    activeIndex: activeSetlistIndex,
+    title: currentSong.title
+  }));
+  expect(afterSave.isPlaying).toBe(true);
+  expect(afterSave.state).toBe('started');
+  expect(afterSave.ticks).toBeGreaterThan(ticksBefore);
+  expect(afterSave.activeIndex).toBe(0);
+  expect(afterSave.title).toBe(AMAZING);
+  expect(errors).toEqual([]);
+});
+
 test('cancelling a fade by pausing restores piano gain and a stale fade timer does not stop playback or mute it', async ({ page }) => {
   const errors = collectErrors(page);
   await openApp(page);

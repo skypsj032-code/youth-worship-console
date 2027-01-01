@@ -2151,15 +2151,16 @@
       // Render right away so the visible rows (and their item ids) match the mutated list
       // even while IndexedDB is still saving.
       renderSetlistUI();
+      if (wasActive && items.length) {
+        // Load the replacement song immediately. Deferring this until the save resolves could stop
+        // playback the user has already restarted after choosing another song.
+        activateSetlistItem(activeSetlistIndex, { silent: true });
+      }
       try {
         await persistActiveSetlist();
       } catch (err) { /* ignore */ }
       if (!activeSetlist || activeSetlist.id !== targetId) return;
-      if (wasActive && items.length) {
-        await activateSetlistItem(activeSetlistIndex, { silent: true });
-      } else {
-        renderSetlistUI();
-      }
+      renderSetlistUI();
       showToast(`"${removed.title}"을(를) 셋리스트에서 뺐습니다`);
     }
 
