@@ -282,7 +282,7 @@ test('service worker registers, precaches the app shell and serves it while offl
   const sw = await page.evaluate(async () => {
     const reg = await Promise.race([
       navigator.serviceWorker.ready,
-      new Promise((_, reject) => setTimeout(() => reject(new Error('service worker ready timeout')), 10000))
+      new Promise((_, reject) => setTimeout(() => reject(new Error('service worker ready timeout')), 15000))
     ]);
     return {
       scope: reg.scope,
@@ -301,6 +301,20 @@ test('service worker registers, precaches the app shell and serves it while offl
     const paths = (await cache.keys()).map(r => new URL(r.url).pathname);
     return ['/', '/index.html', '/intro-engine.js', '/key-detector.js', '/setlist-store.js', '/manifest.webmanifest'].every(p => paths.includes(p));
   }), { timeout: 10000 }).toBe(true);
+
+  // The pinned runtime scripts (Tone.js, Lucide, Tailwind) are precached for a real offline startup.
+  const runtimeUrls = [
+    'https://cdn.tailwindcss.com/3.4.17',
+    'https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js',
+    'https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js'
+  ];
+  await expect.poll(async () => page.evaluate(async (urls) => {
+    const keys = await caches.keys();
+    if (!keys.includes('ywc-runtime-v1')) return false;
+    const cache = await caches.open('ywc-runtime-v1');
+    const list = (await cache.keys()).map(r => r.url);
+    return urls.every(u => list.includes(u));
+  }, runtimeUrls), { timeout: 15000 }).toBe(true);
 
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', './manifest.webmanifest');
   const manifest = await page.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
@@ -330,6 +344,16 @@ test('service worker registers, precaches the app shell and serves it while offl
   }), { timeout: 10000 }).toBe(true);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 5000 });
 
+  // Save a setlist so the offline page can prove the whole app restored from IndexedDB.
+  await page.fill('#setlistNameInput', '오프라인 테스트');
+  await page.click('#setlistAddCurrentBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+
+  // Drop the ordinary HTTP cache so the offline page must rely on the service worker caches alone.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.clearBrowserCache');
+  await cdp.detach().catch(() => {});
+
   // Go offline: cached same-origin shell files must still be served by the service worker
   await page.context().setOffline(true);
   try {
@@ -352,15 +376,27 @@ test('service worker registers, precaches the app shell and serves it while offl
       expect(offline[p].length).toBeGreaterThan(20);
     }
 
-    // A navigation request while offline falls back to the cached document
+    // A navigation request while offline falls back to the cached document and starts the full app
+    // using the cached runtime scripts, then restores the saved setlist from IndexedDB.
     const page2 = await page.context().newPage();
     try {
       const resp = await page2.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 15000 });
       expect(resp).not.toBeNull();
       expect(await resp.fromServiceWorker()).toBe(true);
       expect(await page2.title()).toBe('청년회 MIDI 그랜드 피아노 라이브 반주기');
+      await page2.waitForFunction(() => typeof Tone !== 'undefined' && window.setlistReady === true && document.querySelectorAll('.bar-cell').length === 16, null, { timeout: 15000 });
       await expect(page2.locator('#setlistPanel')).toHaveCount(1);
       await expect(page2.locator('#padKeepFadeBtn')).toHaveCount(1);
+      await expect(page2.locator('#setlistItems .setlist-item')).toHaveCount(1);
+      await expect(page2.locator('#setlistItems .setlist-item [data-action="load"]')).toHaveText(AMAZING);
+      await expect(page2.locator('#setlistNowTitle')).toHaveText(AMAZING);
+      expect(await page2.evaluate(() => ({
+        tone: typeof Tone !== 'undefined',
+        engineReady: engine.ready,
+        current: currentSong.title,
+        tiles: document.querySelectorAll('.bar-cell').length,
+        persistent: !!(setlistStore && setlistStore.persistent)
+      }))).toEqual({ tone: true, engineReady: true, current: AMAZING, tiles: 16, persistent: true });
     } finally {
       await page2.close();
     }
@@ -481,6 +517,116 @@ test('switching to a new setlist while a save is pending does not restore the ol
   expect(stored).toEqual({ id: originalId, name: '원래 셋리스트', items: 2 });
   await expect(page.locator('#setlistSelect option')).toHaveCount(1);
   await expect(page.locator('#setlistSelect option').first()).toContainText('원래 셋리스트 (2곡)');
+  expect(errors).toEqual([]);
+});
+
+test('overlapping edits keep newer items when an earlier save completes', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+
+  await page.fill('#setlistNameInput', '겹친 편집');
+  await page.click('#setlistAddCurrentBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+
+  await page.evaluate(() => {
+    const original = setlistStore.saveSetlist.bind(setlistStore);
+    window.__pendingSaves = [];
+    setlistStore.saveSetlist = (record) => new Promise((resolve, reject) => {
+      window.__pendingSaves.push(() => original(record).then(resolve, reject));
+    });
+    window.__releaseNextSave = () => {
+      const release = window.__pendingSaves.shift();
+      if (release) release();
+      return !!release;
+    };
+  });
+
+  // B: save becomes pending
+  await page.selectOption('#presetSelect', 'how-great');
+  await page.click('#setlistAddCurrentBtn');
+  await expect.poll(() => page.evaluate(() => window.__pendingSaves.length)).toBe(1);
+
+  // C: added while B is still pending (queued behind B)
+  await page.selectOption('#presetSelect', 'amazing-grace');
+  await page.click('#setlistAddCurrentBtn');
+  await expect.poll(() => page.evaluate(() => activeSetlist.items.length)).toBe(3);
+
+  // B completes while C is queued: the older A/B save must not replace in-memory A/B/C
+  await page.evaluate(() => window.__releaseNextSave());
+  await expect.poll(() => page.evaluate(() => window.__pendingSaves.length)).toBe(1);
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(3);
+  expect(await page.evaluate(() => activeSetlist.items.map(i => i.title))).toEqual([AMAZING, HOW_GREAT, AMAZING]);
+
+  // D added before C finishes: must build on A/B/C, never on the older A/B snapshot
+  await page.selectOption('#presetSelect', 'how-great');
+  await page.click('#setlistAddCurrentBtn');
+  await expect.poll(() => page.evaluate(() => activeSetlist.items.length)).toBe(4);
+
+  await page.evaluate(() => window.__releaseNextSave());
+  await expect.poll(() => page.evaluate(() => window.__pendingSaves.length)).toBe(1);
+  await page.evaluate(() => window.__releaseNextSave());
+  await expect.poll(() => page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    const list = await s.listSetlists();
+    return list.length === 1 && list[0].items.length === 4;
+  }), { timeout: 5000 }).toBe(true);
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(4);
+  expect(await page.evaluate(() => activeSetlist.items.map(i => i.title))).toEqual([AMAZING, HOW_GREAT, AMAZING, HOW_GREAT]);
+
+  await reloadRestored(page);
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(4);
+  expect(await page.evaluate(() => activeSetlist.items.map(i => i.title))).toEqual([AMAZING, HOW_GREAT, AMAZING, HOW_GREAT]);
+  expect(errors).toEqual([]);
+});
+
+test('confirming delete while a save is pending leaves the setlist deleted', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+
+  await page.fill('#setlistNameInput', '삭제 될 셋리스트');
+  await page.click('#setlistAddCurrentBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+
+  await page.evaluate(() => {
+    const original = setlistStore.saveSetlist.bind(setlistStore);
+    window.__pendingSaves = [];
+    setlistStore.saveSetlist = (record) => new Promise((resolve, reject) => {
+      window.__pendingSaves.push(() => original(record).then(resolve, reject));
+    });
+    window.__releaseNextSave = () => {
+      const release = window.__pendingSaves.shift();
+      if (release) release();
+      return !!release;
+    };
+  });
+
+  await page.selectOption('#presetSelect', 'how-great');
+  await page.click('#setlistAddCurrentBtn');
+  await expect.poll(() => page.evaluate(() => window.__pendingSaves.length)).toBe(1);
+
+  await page.click('#setlistDeleteBtn');
+  await page.click('#setlistDeleteBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(0);
+  await expect(page.locator('#setlistSelect option:checked')).toHaveText('저장된 셋리스트 없음');
+
+  // Release the pending save: the delete is serialized after it and must still remove the record.
+  await page.evaluate(() => window.__releaseNextSave());
+  await expect.poll(() => page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    return (await s.listSetlists()).length;
+  }), { timeout: 5000 }).toBe(0);
+  await expect(page.locator('#setlistSelect option:checked')).toHaveText('저장된 셋리스트 없음');
+
+  await reloadRestored(page);
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(0);
+  await expect(page.locator('#setlistSelect option:checked')).toHaveText('저장된 셋리스트 없음');
+  expect(await page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    return (await s.listSetlists()).length;
+  })).toBe(0);
   expect(errors).toEqual([]);
 });
 

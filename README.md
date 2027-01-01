@@ -13,7 +13,7 @@
 - **파트별 트랙 ON/OFF**: 오른손 멜로디 가이드만 켜거나 끄고 반주 트랙만 재생 가능
 - **셋리스트 저장 (IndexedDB)**: 오늘 찬양할 곡을 순서대로 담아 이름 붙여 저장·불러오기·삭제·순서 변경. 내장 곡과 업로드한 MIDI(ArrayBuffer)는 물론 곡별 조옮김·기준 키·BPM·전주 구간·A-B 반복·터치/멜로디 설정까지 함께 보관하며, 라이브 중 `이전 곡`/`다음 곡` 버튼으로 원터치 전환합니다 (새로고침 후에도 복원, IndexedDB 불가 환경에서는 임시 메모리 모드로 안내)
 - **패드 유지 페이드아웃**: 멘트·기도 전환 시 `멘트 전환 (패드 유지)` 버튼으로 피아노/반주만 2·3·4초(기본 3초) 동안 부드럽게 페이드아웃하고 켜져 있는 워십 패드는 그대로 유지합니다. 다시 재생하거나 일시정지하면 피아노 음량이 즉시 정상 복원됩니다
-- **오프라인 캐싱 (Service Worker + PWA)**: `sw.js`가 앱 셸을 사전 캐시(`ywc-shell-v1`)해 네트워크가 끊기거나 오프라인에서도 문서와 스크립트를 불러옵니다. `manifest.webmanifest`로 홈 화면 설치(standalone)를 지원하며, HTML은 network-first·정적 파일은 stale-while-revalidate로 갱신합니다
+- **오프라인 캐싱 (Service Worker + PWA)**: `sw.js`가 앱 셸(`ywc-shell-v1`)과 버전 고정 CDN 런타임(Tone.js·Lucide·Tailwind, `ywc-runtime-v1`)을 사전 캐시해 네트워크가 끊기거나 오프라인에서도 문서·스크립트·핵심 런타임을 불러와 앱이 시작됩니다. `manifest.webmanifest`로 홈 화면 설치(standalone)를 지원하며, HTML은 network-first·정적 파일은 stale-while-revalidate로 갱신합니다
 
 ## 🚀 깃허브 페이지(GitHub Pages) 1분 무료 배포 방법
 1. GitHub에서 새 저장소(Repository)를 만듭니다 (예: `youth-worship-console`, **Public** 선택).

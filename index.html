@@ -976,6 +976,8 @@
     // replace a setlist the user has already switched away from.
     let setlistSaveChain = Promise.resolve();
     let setlistStateWriteChain = Promise.resolve();
+    let setlistContentRevision = 0;
+    const pendingSetlistDeletes = new Set();
 
     let currentBar = 1;
     let currentBeatInBar = 1;
@@ -1941,7 +1943,10 @@
 
     async function refreshSetlistRecords() {
       if (!setlistStore) { setlistRecords = []; return; }
-      try { setlistRecords = await setlistStore.listSetlists(); } catch (err) { setlistRecords = []; }
+      try {
+        const list = await setlistStore.listSetlists();
+        setlistRecords = list.filter(rec => !pendingSetlistDeletes.has(rec.id));
+      } catch (err) { setlistRecords = []; }
     }
 
     function queueSetlistSave(task) {
@@ -1966,6 +1971,7 @@
     async function persistActiveSetlist() {
       if (!setlistStore || !activeSetlist) return null;
       const targetId = activeSetlist.id;
+      const revision = setlistContentRevision;
       const snapshot = SetlistStore.normalizeSetlist(activeSetlist);
       const saved = await queueSetlistSave(() => setlistStore.saveSetlist(snapshot));
       if (!activeSetlist || activeSetlist.id !== targetId) {
@@ -1974,10 +1980,14 @@
         renderSetlistUI();
         return saved;
       }
+      if (setlistContentRevision !== revision) {
+        // Newer local edits exist (or a newer save is queued): never replace them with this older snapshot.
+        await refreshSetlistRecords();
+        return saved;
+      }
       activeSetlist = saved;
       await refreshSetlistRecords();
-      if (!activeSetlist || activeSetlist.id !== targetId) {
-        renderSetlistUI();
+      if (!activeSetlist || activeSetlist.id !== targetId || setlistContentRevision !== revision) {
         return saved;
       }
       await persistSetlistState();
@@ -2015,6 +2025,7 @@
       const item = captureSetlistItem();
       activeSetlist.items.push(item);
       activeSetlistIndex = activeSetlist.items.length - 1;
+      setlistContentRevision += 1;
       const targetId = activeSetlist.id;
       try {
         await persistActiveSetlist();
@@ -2037,6 +2048,7 @@
       } else if (typed) {
         activeSetlist.name = typed;
       }
+      setlistContentRevision += 1;
       const targetId = activeSetlist.id;
       try {
         await persistActiveSetlist();
@@ -2052,6 +2064,7 @@
     function startNewSetlist() {
       activeSetlist = null;
       activeSetlistIndex = 0;
+      setlistContentRevision += 1;
       setlistDeleteArmed = false;
       if (setlistDeleteTimer) { clearTimeout(setlistDeleteTimer); setlistDeleteTimer = null; }
       const nameInput = document.getElementById('setlistNameInput');
@@ -2080,18 +2093,28 @@
       setlistDeleteArmed = false;
       const name = activeSetlist.name;
       const id = activeSetlist.id;
-      try { await setlistStore.deleteSetlist(id); } catch (err) { /* ignore */ }
-      if (activeSetlist && activeSetlist.id !== id) {
-        await refreshSetlistRecords();
-        renderSetlistUI();
-        return;
-      }
+      // Hide the list immediately and run the delete after any already-queued saves for it, so a late
+      // save can never resurrect a deleted setlist in IndexedDB.
+      pendingSetlistDeletes.add(id);
+      setlistRecords = setlistRecords.filter(rec => rec.id !== id);
+      setlistContentRevision += 1;
       activeSetlist = null;
       activeSetlistIndex = 0;
-      await refreshSetlistRecords();
-      await persistSetlistState();
       const nameInput = document.getElementById('setlistNameInput');
       if (nameInput) nameInput.value = '';
+      renderSetlistUI();
+      persistSetlistState();
+      try {
+        await queueSetlistSave(() => setlistStore.deleteSetlist(id));
+      } catch (err) {
+        pendingSetlistDeletes.delete(id);
+        await refreshSetlistRecords();
+        renderSetlistUI();
+        showToast('셋리스트 삭제 중 오류가 발생했습니다.');
+        return;
+      }
+      pendingSetlistDeletes.delete(id);
+      await refreshSetlistRecords();
       renderSetlistUI();
       showToast(`"${name}" 셋리스트를 삭제했습니다`);
     }
@@ -2104,6 +2127,7 @@
       activeSetlist.items = SetlistStore.moveItem(items, index, delta);
       if (activeSetlistIndex === index) activeSetlistIndex = target;
       else if (activeSetlistIndex === target) activeSetlistIndex = index;
+      setlistContentRevision += 1;
       const targetId = activeSetlist.id;
       try { await persistActiveSetlist(); } catch (err) { /* ignore */ }
       if (!activeSetlist || activeSetlist.id !== targetId) return;
@@ -2121,6 +2145,7 @@
       items.splice(index, 1);
       if (index < activeSetlistIndex) activeSetlistIndex -= 1;
       else if (wasActive) activeSetlistIndex = Math.max(0, Math.min(activeSetlistIndex, items.length - 1));
+      setlistContentRevision += 1;
       try {
         await persistActiveSetlist();
       } catch (err) { /* ignore */ }
@@ -2146,6 +2171,7 @@
       const rec = setlistRecords.find(r => r.id === id) || null;
       activeSetlist = rec;
       activeSetlistIndex = 0;
+      setlistContentRevision += 1;
       setlistDeleteArmed = false;
       if (rec && rec.items.length) {
         await activateSetlistItem(0, { silent: true });
