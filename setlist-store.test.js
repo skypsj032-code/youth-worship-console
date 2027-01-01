@@ -33,7 +33,7 @@ test('normalizeSettings fills defaults and clamps invalid values', () => {
     loopStartBar: 9,
     loopEndBar: 3
   });
-  assert.equal(s.transposeSemis, 6);
+  assert.equal(s.transposeSemis, 11);
   assert.equal(s.baseKey, 'C');
   assert.equal(s.keyBaseOverride, null);
   assert.equal(s.bpm, 45);
@@ -50,6 +50,11 @@ test('normalizeSettings fills defaults and clamps invalid values', () => {
   // Uploaded MIDI supports up to 180 BPM in parseStandardMidi, so stored settings must keep that range.
   assert.equal(SetlistStore.normalizeSettings({ bpm: 172 }).bpm, 172);
   assert.equal(SetlistStore.normalizeSettings({ bpm: 999 }).bpm, 180);
+  // Key-up reservation can push transpose above the manual +6 cap (up to +11); keep that range.
+  assert.equal(SetlistStore.normalizeSettings({ transposeSemis: 7 }).transposeSemis, 7);
+  assert.equal(SetlistStore.normalizeSettings({ transposeSemis: 11 }).transposeSemis, 11);
+  assert.equal(SetlistStore.normalizeSettings({ transposeSemis: 12 }).transposeSemis, 11);
+  assert.equal(SetlistStore.normalizeSettings({ transposeSemis: -99 }).transposeSemis, -6);
 });
 
 test('setlist CRUD: save, list, get, rename, delete', async () => {

@@ -2181,6 +2181,10 @@
     }
 
     async function selectSetlist(id) {
+      // Wait for any pending writes and re-read the stored records, so switching away and back
+      // while a save is in flight selects the newest saved version instead of a stale copy.
+      try { await setlistSaveChain; } catch (err) { /* settle */ }
+      await refreshSetlistRecords();
       const rec = setlistRecords.find(r => r.id === id) || null;
       activeSetlist = rec;
       activeSetlistIndex = 0;

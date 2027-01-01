@@ -646,6 +646,99 @@ test('confirming delete while a save is pending leaves the setlist deleted', asy
   expect(errors).toEqual([]);
 });
 
+test('key-up reachable transpose (+7) is preserved in setlist save and restore', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+
+  // A queued half-step key-up from +6 lands on +7 (manual buttons stop at +6).
+  await page.evaluate(() => { transposeSemis = 7; updateKeyUI(); });
+  await expect(page.locator('#keyDisplay')).toHaveText('D (+7)');
+  await page.click('#setlistAddCurrentBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+  const stored = await page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    const list = await s.listSetlists();
+    return list[0].items[0].settings.transposeSemis;
+  });
+  expect(stored).toBe(7);
+
+  await reloadRestored(page);
+  await expect(page.locator('#keyDisplay')).toHaveText('D (+7)');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+  expect(await page.evaluate(() => transposeSemis)).toBe(7);
+  expect(errors).toEqual([]);
+});
+
+test('switching away and back to a setlist during a pending save keeps its newest edits', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+
+  // Setlist A (one song) and setlist B (one song)
+  await page.fill('#setlistNameInput', '목록 A');
+  await page.click('#setlistAddCurrentBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+  await page.click('#setlistNewBtn');
+  await page.fill('#setlistNameInput', '목록 B');
+  await page.selectOption('#presetSelect', 'how-great');
+  await page.click('#setlistAddCurrentBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+  await expect(page.locator('#setlistSelect option')).toHaveCount(2);
+  const ids = await page.evaluate(() => Object.fromEntries(setlistRecords.map(r => [r.name, r.id])));
+
+  await page.selectOption('#setlistSelect', ids['목록 A']);
+  await expect(page.locator('#songTitleLabel')).toHaveText(AMAZING);
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+
+  await page.evaluate(() => {
+    const original = setlistStore.saveSetlist.bind(setlistStore);
+    window.__pendingSaves = [];
+    setlistStore.saveSetlist = (record) => new Promise((resolve, reject) => {
+      window.__pendingSaves.push(() => original(record).then(resolve, reject));
+    });
+    window.__releaseNextSave = () => {
+      const release = window.__pendingSaves.shift();
+      if (release) release();
+      return !!release;
+    };
+  });
+
+  // Add a second song to A while its save is delayed
+  await page.selectOption('#presetSelect', 'how-great');
+  await page.click('#setlistAddCurrentBtn');
+  await expect.poll(() => page.evaluate(() => window.__pendingSaves.length)).toBe(1);
+  expect(await page.evaluate(() => activeSetlist.items.length)).toBe(2);
+
+  // Switch to B and back to A while A's save is still pending
+  await page.selectOption('#setlistSelect', ids['목록 B']);
+  await page.selectOption('#setlistSelect', ids['목록 A']);
+  await page.evaluate(() => window.__releaseNextSave());
+
+  await expect.poll(() => page.evaluate(() => ({
+    id: activeSetlist && activeSetlist.id,
+    len: activeSetlist && activeSetlist.items.length,
+    title: activeSetlist && activeSetlist.items[activeSetlistIndex] && activeSetlist.items[activeSetlistIndex].title
+  })), { timeout: 5000 }).toEqual({ id: ids['목록 A'], len: 2, title: HOW_GREAT });
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(2);
+  await expect(page.locator('#setlistSelect')).toHaveValue(ids['목록 A']);
+
+  // Adding a third song now must build on both existing songs (the second is never lost).
+  await page.evaluate(() => { delete setlistStore.saveSetlist; });
+  await page.selectOption('#presetSelect', 'amazing-grace');
+  await page.click('#setlistAddCurrentBtn');
+  await expect.poll(() => page.evaluate(async id => {
+    const s = new SetlistStore();
+    await s.init();
+    const rec = await s.getSetlist(id);
+    return rec ? rec.items.map(i => i.title) : null;
+  }, ids['목록 A']), { timeout: 5000 }).toEqual([AMAZING, HOW_GREAT, AMAZING]);
+
+  await reloadRestored(page);
+  await expect(page.locator('#setlistSelect')).toHaveValue(ids['목록 A']);
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
 test('rapid deletes while a save is pending remove the visible songs, not stale row indexes', async ({ page }) => {
   const errors = collectErrors(page);
   await openApp(page);

@@ -87,7 +87,7 @@
     const loopStartBar = toIntInRange(s.loopStartBar, DEFAULT_SETTINGS.loopStartBar, 1, 999);
     const loopEndBar = Math.max(loopStartBar, toIntInRange(s.loopEndBar, DEFAULT_SETTINGS.loopEndBar, 1, 999));
     return {
-      transposeSemis: toIntInRange(s.transposeSemis, DEFAULT_SETTINGS.transposeSemis, -6, 6),
+      transposeSemis: toIntInRange(s.transposeSemis, DEFAULT_SETTINGS.transposeSemis, -6, 11),
       baseKey,
       keyBaseOverride,
       bpm: toIntInRange(s.bpm, DEFAULT_SETTINGS.bpm, 45, 180),
