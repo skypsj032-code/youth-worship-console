@@ -88,6 +88,19 @@ test('changing A-B while playing applies immediately without stopping playback',
   expect([...new Set(twoBars)].sort()).toEqual([3, 4]);
 });
 
+test('1-bar repeat still consumes a queued key-up on the next bar boundary', async ({ page }) => {
+  await page.uncheck('#countInEnabledCheck');
+  await page.uncheck('#introEnabledCheck');
+  await setLoopAB(page, 2, 2);
+  const before = await page.locator('#keyDisplay').innerText();
+  await page.click('#playPauseBtn');
+  await expect.poll(() => page.evaluate(() => currentBar), { timeout: 8000 }).toBe(2);
+  await page.click('#cueKeyHalfBtn');
+  await expect.poll(() => page.locator('#keyDisplay').innerText(), { timeout: 12000 }).not.toBe(before);
+  expect(await page.evaluate(() => ({ bar: currentBar, loop: Tone.Transport.loop, s: loopStartBar, e: loopEndBar, key: document.getElementById('keyDisplay').innerText }))).toMatchObject({ bar: 2, loop: true, s: 2, e: 2 });
+  await page.click('#panicStopBtn');
+});
+
 test('intro presets 2/4/8 bars and custom range change the plan and reschedule', async ({ page }) => {
   await expect(page.locator('#introPresetSelect')).toHaveValue('4');
   await expect(page.locator('#introStartBarInput')).toHaveValue('1');
