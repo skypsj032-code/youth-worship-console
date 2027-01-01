@@ -6,7 +6,7 @@
   <title>청년회 MIDI 그랜드 피아노 라이브 반주기</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script><script src="intro-engine.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script><script src="intro-engine.js"></script><script src="key-detector.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
     body {
@@ -196,6 +196,7 @@
           <div class="min-w-0">
             <p id="songTitleLabel" class="text-sm font-bold text-white truncate">나 같은 죄인 살리신 (16마디 정식 편곡)</p>
             <p id="songStatsLabel" class="text-[11px] text-slate-400">총 16마디 · 오른손 멜로디 + 왼손 반주 · .mid 파일을 여기에 끌어다 놓을 수 있습니다</p>
+            <p id="keyDetectLabel" class="text-[11px] text-slate-400 mt-0.5 leading-snug" aria-live="polite"></p>
           </div>
           <label class="inline-flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer select-none bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700">
             <input id="melodyToggleCheck" type="checkbox" checked class="accent-amber-500 rounded" />
@@ -454,8 +455,13 @@
       const maxBeat = Math.max(...tracks.flatMap(tr => tr.notes.map(n => n.beat + n.durationBeats)));
       const totalBars = Math.max(4, Math.ceil(maxBeat / (timeSigNum * (4 / timeSigDen))));
 
+      // Krumhansl-Schmuckler 자동 키 감지: 업로드한 MIDI의 기본 키(baseKey)로 사용
+      const keyDetection = (typeof KeyDetector !== 'undefined') ? KeyDetector.detectKey({ tracks }) : null;
+
       return {
-        baseKey: 'C',
+        baseKey: keyDetection ? keyDetection.keyName : 'C',
+        keySource: keyDetection ? 'detected' : 'default',
+        keyDetection,
         bpm,
         timeSigNum,
         timeSigDen,
@@ -528,6 +534,7 @@
       return {
         title: '나 같은 죄인 살리신 (16마디 정식 편곡)',
         baseKey: 'G',
+        keySource: 'builtin',
         bpm: 72,
         timeSigNum: 3,
         timeSigDen: 4,
@@ -608,6 +615,7 @@
       return {
         title: '주 하나님 지으신 모든 세계 (16마디 편곡)',
         baseKey: 'C',
+        keySource: 'builtin',
         bpm: 74,
         timeSigNum: 4,
         timeSigDen: 4,
@@ -794,6 +802,7 @@
     const engine = new MidiGrandPianoEngine();
     let currentSong = buildAmazingGrace16Bars();
     let transposeSemis = 0;
+    let currentKeyDetection = null;
     let currentBpm = currentSong.bpm;
     let dynamicsLevel = 2; // 1: Gentle, 2: Standard, 3: Strong
     let isPlaying = false;
@@ -817,6 +826,67 @@
 
     function getCurrentKeyName() {
       return KEYS[getCurrentKeySemi()];
+    }
+
+    // =========================================================
+    // 4b. Auto Key Detection (Krumhansl-Schmuckler) UI wiring
+    // =========================================================
+    // 내장 곡은 선언된 baseKey를 그대로 쓰고 감지 결과는 교차 확인용으로만 표시한다.
+    // 업로드 MIDI는 parseStandardMidi에서 감지 키를 baseKey로 이미 넣어 둔다.
+    function resolveKeyDetection(songObj) {
+      let result = songObj ? songObj.keyDetection : null;
+      if (result === undefined && typeof KeyDetector !== 'undefined') {
+        try { result = KeyDetector.detectKey(songObj); } catch (e) { result = null; }
+      }
+      const declaredKey = NOTE_TO_SEMI[songObj && songObj.baseKey] !== undefined ? songObj.baseKey : 'C';
+      const source = (songObj && songObj.keySource) || (result ? 'detected' : 'default');
+      return {
+        result: result || null,
+        source,
+        declaredKey,
+        declaredMatches: !!(result && result.keyName === declaredKey)
+      };
+    }
+
+    function keyDetectionSummary(info) {
+      if (!info) return '';
+      const r = info.result;
+      if (!r) {
+        return info.source === 'builtin'
+          ? `키 자동 감지 불가 — 내장 지정 키 ${info.declaredKey} 사용`
+          : `키 자동 감지 불가 (음표 부족) — 기본 ${info.declaredKey}키로 시작`;
+      }
+      const levelKo = { high: '높음', medium: '보통', low: '낮음' }[r.level] || '낮음';
+      const base = `자동 감지: ${r.displayName} (신뢰도 ${levelKo})`;
+      if (info.source === 'builtin') {
+        return info.declaredMatches
+          ? `${base} · 내장 지정 키 ${info.declaredKey}와 일치`
+          : `${base} · 내장 지정 키 ${info.declaredKey}와 다름(지정 키 사용)`;
+      }
+      if (r.tied) return `${base} · 동률 후보 있음 — -/+로 보정 권장`;
+      if (r.level === 'low') return `${base} · 2위 ${r.runnerUp.displayName}와 근접 — -/+로 보정 권장`;
+      return `${base} · -/+로 조옮김`;
+    }
+
+    function updateKeyDetectionUI() {
+      const el = document.getElementById('keyDetectLabel');
+      if (!el) return;
+      const info = currentKeyDetection;
+      if (!info) { el.textContent = ''; return; }
+      const r = info.result;
+      let text = keyDetectionSummary(info);
+      if (r && transposeSemis !== 0) {
+        const sign = transposeSemis > 0 ? `+${transposeSemis}` : String(transposeSemis);
+        text += ` · 수동 조옮김 ${sign} → 현재 ${getCurrentKeyName()}키`;
+      }
+      el.textContent = text;
+      el.title = r
+        ? `상위 후보: ${r.candidates.slice(0, 3).map(c => `${c.displayName} ${c.score.toFixed(2)}`).join(', ')}`
+        : '';
+      const warn = (r && r.level === 'low') || (r && info.source === 'builtin' && !info.declaredMatches);
+      el.className = warn
+        ? 'text-[11px] text-rose-300/80 mt-0.5 leading-snug'
+        : (r ? 'text-[11px] text-amber-300/80 mt-0.5 leading-snug' : 'text-[11px] text-slate-400 mt-0.5 leading-snug');
     }
 
     function showToast(msg) {
@@ -1030,6 +1100,7 @@
       Tone.Transport.ticks = 0;
       currentSong = songObj; introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked); introActive = false; document.getElementById('introStatus').textContent = '본곡 대기';
       transposeSemis = 0;
+      currentKeyDetection = resolveKeyDetection(songObj);
       currentBpm = songObj.bpm || 72;
       currentBar = 1;
       currentBeatInBar = 1;
@@ -1062,6 +1133,7 @@
       if (engine.padActive) {
         document.getElementById('padStatusBadge').textContent = `ON · ${k}`;
       }
+      updateKeyDetectionUI();
     }
 
     function updatePlayUI() {
@@ -1276,7 +1348,8 @@
         const parsed = parseStandardMidi(buf);
         parsed.title = file.name.replace(/\.(mid|midi)$/i, '');
         loadSongObject(parsed);
-        showToast(`"${parsed.title}" MIDI 파일(${parsed.totalBars}마디)을 불러왔습니다!`);
+        const keyMsg = parsed.keyDetection ? ` · 자동 감지: ${parsed.keyDetection.displayName}` : ' · 키 자동 감지 불가';
+        showToast(`"${parsed.title}" MIDI 파일(${parsed.totalBars}마디)을 불러왔습니다!${keyMsg}`);
       } catch (err) {
         showToast(err.message || 'MIDI 파일을 읽는 중 오류가 발생했습니다.');
       }
