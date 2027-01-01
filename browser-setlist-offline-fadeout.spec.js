@@ -770,6 +770,53 @@ test('deleting the active song loads its replacement immediately and never stops
   expect(errors).toEqual([]);
 });
 
+test('pad-sustaining fade cancels a queued ending so the pad stays on through the fade', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+
+  await page.uncheck('#countInEnabledCheck');
+  await page.uncheck('#introEnabledCheck');
+  await page.click('#worshipPadBtn');
+  await expect.poll(() => page.evaluate(() => engine.padActive)).toBe(true);
+  await expect.poll(() => page.evaluate(() => engine.padGain.gain.value), { timeout: 4000 }).toBeGreaterThan(0.2);
+  await page.evaluate(() => {
+    window.__ritards = 0;
+    const original = engine.playRitardEnding.bind(engine);
+    engine.playRitardEnding = (...args) => { window.__ritards += 1; return original(...args); };
+  });
+
+  await page.click('#playPauseBtn');
+  await expect.poll(() => page.evaluate(() => isPlaying && Tone.Transport.state === 'started')).toBe(true);
+  await page.waitForTimeout(400);
+  await page.click('#cueEndingBtn');
+  await expect.poll(() => page.evaluate(() => queuedEnding)).toBe(true);
+
+  // Start the fade before the next bar boundary: the queued ending must be cancelled right away.
+  await page.selectOption('#fadeOutDurationSelect', '3');
+  await page.click('#padKeepFadeBtn');
+  expect(await page.evaluate(() => ({ queuedEnding, queuedKeyUp }))).toEqual({ queuedEnding: false, queuedKeyUp: 0 });
+  await expect(page.locator('#cueStatusBadge')).toHaveText('예약된 연출 없음');
+
+  await expect.poll(() => page.evaluate(() => !isPlaying && Tone.Transport.state === 'paused' && engine.pianoGain.gain.value <= 0.02), { timeout: 6000 }).toBe(true);
+  // Wait past the old ending's 3.2s pad-off timer: the pad must still be on.
+  await page.waitForTimeout(3500);
+  const after = await page.evaluate(() => ({
+    padActive: engine.padActive,
+    pad: engine.padGain.gain.value,
+    badge: document.getElementById('padStatusBadge').textContent,
+    ritards: window.__ritards,
+    isPlaying,
+    piano: engine.pianoGain.gain.value
+  }));
+  expect(after.padActive).toBe(true);
+  expect(after.pad).toBeGreaterThan(0.2);
+  expect(after.badge).toContain('ON');
+  expect(after.ritards).toBe(0);
+  expect(after.isPlaying).toBe(false);
+  expect(after.piano).toBeLessThanOrEqual(0.02);
+  expect(errors).toEqual([]);
+});
+
 test('cancelling a fade by pausing restores piano gain and a stale fade timer does not stop playback or mute it', async ({ page }) => {
   const errors = collectErrors(page);
   await openApp(page);

@@ -1304,6 +1304,13 @@
       }
       const select = document.getElementById('fadeOutDurationSelect');
       const dur = Math.max(1, Math.min(10, Number(select && select.value) || 3));
+      // A queued ending would fire at the next bar boundary (during the fade) and turn the pad off 3.2s
+      // later, contradicting the pad-sustaining transition; a queued key-up would also retune the pad.
+      if (queuedEnding || queuedKeyUp) {
+        queuedEnding = false;
+        queuedKeyUp = 0;
+        updateCueStatusUI();
+      }
       fadeOutGeneration++;
       if (fadeOutTimer) { clearTimeout(fadeOutTimer); fadeOutTimer = null; }
       const generation = fadeOutGeneration;
