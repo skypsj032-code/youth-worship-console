@@ -1,6 +1,6 @@
 {
-  "name": "청년회 MIDI 라이브 찬양 반주기",
-  "short_name": "청년회 반주기",
+  "name": "LogosWorship (로고스 워십)",
+  "short_name": "LogosWorship",
   "description": "찬양 MIDI 파일을 실제 그랜드 피아노 음원으로 연주하고 실시간 키업 예약, 구간 반복, 기도용 워십 패드를 제어하는 웹앱",
   "start_url": "./index.html",
   "display": "standalone",

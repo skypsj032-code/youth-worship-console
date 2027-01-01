@@ -334,7 +334,7 @@ test('service worker registers, precaches the app shell and serves it while offl
 
   await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', './manifest.webmanifest');
   const manifest = await page.evaluate(async () => (await fetch('./manifest.webmanifest')).json());
-  expect(manifest).toMatchObject({ name: '청년회 MIDI 라이브 찬양 반주기', start_url: './', display: 'standalone', lang: 'ko' });
+  expect(manifest).toMatchObject({ name: 'LogosWorship (로고스 워십)', short_name: 'LogosWorship', start_url: './', display: 'standalone', lang: 'ko' });
   expect(JSON.stringify(manifest)).not.toMatch(/https?:\/\//);
 
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 5000 });
@@ -399,7 +399,7 @@ test('service worker registers, precaches the app shell and serves it while offl
       const resp = await page2.goto(BASE, { waitUntil: 'domcontentloaded', timeout: 15000 });
       expect(resp).not.toBeNull();
       expect(await resp.fromServiceWorker()).toBe(true);
-      expect(await page2.title()).toBe('청년회 MIDI 그랜드 피아노 라이브 반주기');
+      expect(await page2.title()).toBe('LogosWorship (로고스 워십) — 라이브 찬양 반주 콘솔');
       await page2.waitForFunction(() => typeof Tone !== 'undefined' && window.setlistReady === true && document.querySelectorAll('.bar-cell').length === 16, null, { timeout: 15000 });
       await expect(page2.locator('#setlistPanel')).toHaveCount(1);
       await expect(page2.locator('#padKeepFadeBtn')).toHaveCount(1);
