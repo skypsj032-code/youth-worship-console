@@ -836,10 +836,58 @@
       scheduledEventIds = [];
     }
 
+    // Last bar boundary whose conductor callback has already run. Intro bars use ids 1..introPlan.bars,
+    // body bars use introPlan.bars + barNum so both ranges stay distinct and ordered.
+    let lastBoundaryId = 0;
+
+    // Conductor cue handling shared by intro bar boundaries and body bar boundaries.
+    // Returns true when a queued ending fired (the caller skips its UI draw for that beat).
+    function runConductorBeat(time, boundaryId, beatInBar, beatsPerBar) {
+      const isLastBeat = (beatInBar === beatsPerBar);
+
+      // If Key-Up is reserved, play the V7 pivot cue on the last beat of the bar!
+      if (isLastBeat && queuedKeyUp > 0) {
+        const targetSemi = (getCurrentKeySemi() + queuedKeyUp) % 12;
+        engine.playPivotKeyUpCue(targetSemi, currentBpm, time);
+      }
+
+      // Execute Key-Up or Ending right on Beat 1 of the next bar (intro bars included)
+      if (beatInBar === 1 && boundaryId !== lastBoundaryId) {
+        if (queuedEnding) {
+          queuedEnding = false;
+          Tone.Draw.schedule(() => {
+            stopTransport();
+            engine.playRitardEnding(getCurrentKeySemi());
+            updateCueStatusUI();
+            setTimeout(() => { if (engine.padActive) toggleWorshipPad(false); }, 3200);
+            showToast('자연스럽게 느려지며 엔딩을 마무리했습니다 🕊️');
+          }, time);
+          return true;
+        }
+        if (queuedKeyUp > 0) {
+          const jump = queuedKeyUp;
+          queuedKeyUp = 0;
+          transposeSemis = ((transposeSemis + jump + 12) % 24) - 12;
+          if (transposeSemis < -6) transposeSemis += 12;
+          Tone.Draw.schedule(() => {
+            if (jump === 2) { dynamicsLevel = 3; updateDynamicsUI(); }
+            updateKeyUI();
+            updateCueStatusUI();
+            if (engine.padActive) engine.startPad(getCurrentKeySemi());
+            showToast(`🚀 키업 완료! ${getCurrentKeyName()} Key`);
+          }, time);
+        }
+      }
+
+      lastBoundaryId = boundaryId;
+      currentBeatInBar = beatInBar;
+      return false;
+    }
+
     function scheduleSongOnTransport() { /* intro events registered after old events are cleared below */
       clearTransportEvents(); countPlan=IntroTimeline.countInPlan(currentSong,document.getElementById('countInEnabledCheck').checked); const countOffset=countPlan.durationQuarterNotes; countPlan.clicks.forEach((beat,i)=>{const id=Tone.Transport.schedule(time=>{if(!countActive)return;const generation=countGeneration;countClick(time,i===0);Tone.Draw.schedule(()=>{if(countActive&&generation===countGeneration)document.getElementById('countInStatus').textContent=`예비박 ${i+1}/${countPlan.count}`;},time);},`${Math.round(beat*Tone.Transport.PPQ)}i`);scheduledEventIds.push(id);}); if(countOffset){const id=Tone.Transport.schedule(time=>{if(!countActive)return;countActive=false;const generation=countGeneration;Tone.Draw.schedule(()=>{if(generation===countGeneration)document.getElementById('countInStatus').textContent='';},time);if(!introActive)applyLoopToTransport();},`${Math.round(countOffset*Tone.Transport.PPQ)}i`);scheduledEventIds.push(id);}
       const beatsPerBar = currentSong.timeSigNum || 4; const quarterNotesPerBeat = 4 / (currentSong.timeSigDen || 4);
-                  const totalBeats = currentSong.totalBars * beatsPerBar; IntroTimeline.introNotes(currentSong, introPlan).forEach(note => { const track = currentSong.tracks[note.trackIndex]; const id = Tone.Transport.schedule(time => { if (!track.enabled) return; const velMult = dynamicsLevel === 1 ? 0.62 : (dynamicsLevel === 2 ? 0.92 : 1.18); const durSec = note.durationBeats * (60 / currentBpm); const transposed = note.midi + transposeSemis; engine.triggerNote(transposed, durSec, time, note.velocity * velMult); if (dynamicsLevel === 3 && !track.isMelody && transposed <= 55) engine.triggerNote(transposed - 12, durSec, time + 0.008, note.velocity * 0.65); }, `${Math.round((note.beat + countOffset) * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }); for (let b = 0; b < introPlan.bars * beatsPerBar; b++) { const bar = Math.floor(b / beatsPerBar) + 1; const beat = b % beatsPerBar + 1; const id = Tone.Transport.schedule(time => { Tone.Draw.schedule(() => { if (!introActive) return; document.getElementById('introStatus').textContent = `전주 중 · ${bar}/${introPlan.bars}마디`; document.getElementById('positionDisplay').textContent = `전주 ${bar}마디 · ${beat}박`; }, time); }, `${Math.round((countOffset + b * quarterNotesPerBeat) * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }
+                  const totalBeats = currentSong.totalBars * beatsPerBar; IntroTimeline.introNotes(currentSong, introPlan).forEach(note => { const track = currentSong.tracks[note.trackIndex]; const id = Tone.Transport.schedule(time => { if (!track.enabled) return; const velMult = dynamicsLevel === 1 ? 0.62 : (dynamicsLevel === 2 ? 0.92 : 1.18); const durSec = note.durationBeats * (60 / currentBpm); const transposed = note.midi + transposeSemis; engine.triggerNote(transposed, durSec, time, note.velocity * velMult); if (dynamicsLevel === 3 && !track.isMelody && transposed <= 55) engine.triggerNote(transposed - 12, durSec, time + 0.008, note.velocity * 0.65); }, `${Math.round((note.beat + countOffset) * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }); for (let b = 0; b < introPlan.bars * beatsPerBar; b++) { const bar = Math.floor(b / beatsPerBar) + 1; const beat = b % beatsPerBar + 1; const id = Tone.Transport.schedule(time => { if (runConductorBeat(time, bar, beat, beatsPerBar)) return; Tone.Draw.schedule(() => { if (!introActive) return; document.getElementById('introStatus').textContent = `전주 중 · ${bar}/${introPlan.bars}마디`; document.getElementById('positionDisplay').textContent = `전주 ${bar}마디 · ${beat}박`; }, time); }, `${Math.round((countOffset + b * quarterNotesPerBeat) * Tone.Transport.PPQ)}i`); scheduledEventIds.push(id); }
       const beatSec = 60 / currentBpm;
 
       Tone.Transport.bpm.value = currentBpm;
@@ -874,43 +922,10 @@
         const ticks = Math.round((introPlan.beats + countOffset + b * quarterNotesPerBeat) * Tone.Transport.PPQ);
 
         const id = Tone.Transport.schedule((time) => {
-          if (barNum === 1 && beatInBar === 1 && introActive) { introActive = false; applyLoopToTransport(); Tone.Draw.schedule(() => { document.getElementById('introStatus').textContent = '본곡 시작'; }, time); } const isLastBeat = (beatInBar === beatsPerBar);
-
-          // If Key-Up is reserved, play the V7 pivot cue on the last beat of the bar!
-          if (isLastBeat && queuedKeyUp > 0) {
-            const targetSemi = (getCurrentKeySemi() + queuedKeyUp) % 12;
-            engine.playPivotKeyUpCue(targetSemi, currentBpm, time);
-          }
-
-          // Execute Key-Up or Ending right on Beat 1 of the next bar
-          if (beatInBar === 1 && queuedEnding && barNum !== currentBar) {
-            queuedEnding = false;
-            Tone.Draw.schedule(() => {
-              stopTransport();
-              engine.playRitardEnding(getCurrentKeySemi());
-              updateCueStatusUI();
-              setTimeout(() => { if (engine.padActive) toggleWorshipPad(false); }, 3200);
-              showToast('자연스럽게 느려지며 엔딩을 마무리했습니다 🕊️');
-            }, time);
-            return;
-          }
-
-          if (beatInBar === 1 && queuedKeyUp > 0 && barNum !== currentBar) {
-            const jump = queuedKeyUp;
-            queuedKeyUp = 0;
-            transposeSemis = ((transposeSemis + jump + 12) % 24) - 12;
-            if (transposeSemis < -6) transposeSemis += 12;
-            Tone.Draw.schedule(() => {
-              if (jump === 2) { dynamicsLevel = 3; updateDynamicsUI(); }
-              updateKeyUI();
-              updateCueStatusUI();
-              if (engine.padActive) engine.startPad(getCurrentKeySemi());
-              showToast(`🚀 키업 완료! ${getCurrentKeyName()} Key`);
-            }, time);
-          }
+          if (barNum === 1 && beatInBar === 1 && introActive) { introActive = false; applyLoopToTransport(); Tone.Draw.schedule(() => { document.getElementById('introStatus').textContent = '본곡 시작'; }, time); }
+          if (runConductorBeat(time, introPlan.bars + barNum, beatInBar, beatsPerBar)) return;
 
           currentBar = barNum;
-          currentBeatInBar = beatInBar;
 
           Tone.Draw.schedule(() => {
             updatePositionUI(barNum, beatInBar);
@@ -921,6 +936,7 @@
 
       // Configure A-B Loop or End-of-Song Loop
       applyLoopToTransport();
+      lastBoundaryId = 0;
     }
 
     function applyLoopToTransport() {
@@ -940,6 +956,7 @@
     async function startTransport() {
       await engine.ensureStarted();
       if (isPrayerLoop) stopPrayerLoop();
+      if (Tone.Transport.ticks === 0) lastBoundaryId = 0;
       if (scheduledEventIds.length === 0) scheduleSongOnTransport(); if (Tone.Transport.ticks === 0 && countPlan.enabled && !countActive) { countActive=true; countGeneration++; document.getElementById('countInStatus').textContent='예비박 준비'; applyLoopToTransport(); } if (Tone.Transport.ticks === 0 && introPlan.beats > 0) { introActive = true; applyLoopToTransport(); document.getElementById('introStatus').textContent = '전주 중'; }
       Tone.Transport.bpm.value = currentBpm;
       Tone.Transport.start();
@@ -959,6 +976,7 @@
       const ticks = Math.round((countPlan.durationQuarterNotes + IntroTimeline.jumpBeat(introPlan, barNum)) * Tone.Transport.PPQ); introActive = false; document.getElementById('introStatus').textContent = '본곡';
       Tone.Transport.ticks = ticks;
       currentBar = barNum;
+      lastBoundaryId = introPlan.bars + barNum;
       currentBeatInBar = 1;
       updatePositionUI(barNum, 1);
     }
