@@ -3,23 +3,25 @@
 > 대상: **LogosWorship (로고스 워십)** — Flutter + 네이티브 오디오/MIDI 엔진 본판 (ROADMAP Phase 2~3)
 > 목적: 팀원이 온 악기만 뮤트하고, 예배 다이내믹을 원터치로 전환하며, 사람 손으로 연주하는 라이브 밴드의 감각을 유지하는 채널 믹서 설계.
 
-## 1. 5개 고정 채널 버스 오디오 그래프
+## 1. 6개 고정 채널 버스 오디오 그래프
 
-악기는 늘어나도 버스는 5개로 고정합니다. 모든 MIDI 트랙과 워십 패드는 아래 5개 버스 중 하나로 라우팅됩니다.
+악기는 늘어나도 버스는 6개로 고정합니다. 모든 MIDI 트랙과 워십 패드는 아래 6개 버스 중 하나로 라우팅됩니다.
 
 | 버스 `id` | 담당 악기 | MIDI 소스 기준 |
 |---|---|---|
 | `drums` | 드럼 | GM ch 10 · 킥 / 스네어 / 하이햇 / 심벌 |
 | `bass` | 베이스 | GM Program 32~39 |
 | `guitar` | 일렉/어쿠스틱 기타 | GM Program 24~31 |
-| `keys` | 피아노·EP·신스 | GM Program 0~7, 16~23 |
+| `piano` | **메인 건반** — 그랜드 피아노 | GM Program 0~3 |
+| `keys2` | **세컨드 건반** — EP·스트링·오르간·신스 리드 | GM Program 4~7, 16~23, 40~55 등 |
 | `pad` | 워십 패드 | 독립 워십 패드 오디오 신스/루프 · 키 자동 이조 |
 
 ```
 drums  ──▶ [ Gain ] ─▶ [ Mute ] ─▶ [ Solo ] ─▶ [ Soft Limiter ] ─┐
 bass   ──▶ [ Gain ] ─▶ [ Mute ] ─▶ [ Solo ] ─▶ [ Soft Limiter ] ─┤
-guitar ──▶ [ Gain ] ─▶ [ Mute ] ─▶ [ Solo ] ─▶ [ Soft Limiter ] ─┼─▶ Master Output Bus
-keys   ──▶ [ Gain ] ─▶ [ Mute ] ─▶ [ Solo ] ─▶ [ Soft Limiter ] ─┤        │
+guitar ──▶ [ Gain ] ─▶ [ Mute ] ─▶ [ Solo ] ─▶ [ Soft Limiter ] ─┤
+piano  ──▶ [ Gain ] ─▶ [ Mute ] ─▶ [ Solo ] ─▶ [ Soft Limiter ] ─┼─▶ Master Output Bus
+keys2  ──▶ [ Gain ] ─▶ [ Mute ] ─▶ [ Solo ] ─▶ [ Soft Limiter ] ─┤        │
 pad    ──▶ [ Gain ] ─▶ [ Mute ] ─▶ [ Solo ] ─▶ [ Soft Limiter ] ─┘        ▼
                                                               유선 오디오 인터페이스 / PA 믹서
 ```
@@ -31,7 +33,7 @@ pad    ──▶ [ Gain ] ─▶ [ Mute ] ─▶ [ Solo ] ─▶ [ Soft Limiter 
 ## 2. 채널별 데이터 구조 (`ChannelState`)
 
 ```ts
-type ChannelId = 'drums' | 'bass' | 'guitar' | 'keys' | 'pad';
+type ChannelId = 'drums' | 'bass' | 'guitar' | 'piano' | 'keys2' | 'pad';
 
 interface ChannelState {
   id: ChannelId;
@@ -48,12 +50,12 @@ interface ChannelState {
 
 ## 3. 예배 다이내믹 4단계 프리셋 (원터치 전환)
 
-| 프리셋 | drums | bass | guitar | keys | pad |
-|---|---|---|---|---|---|
-| **풀밴드** | ON | ON | ON | ON | ON |
-| **미디엄** | 70% | ON | 50% | ON | ON |
-| **건반+패드** | OFF | OFF | OFF | ON | ON |
-| **패드만(기도)** | OFF | OFF | OFF | OFF | 유지 |
+| 프리셋 | drums | bass | guitar | piano (메인 건반) | keys2 (세컨드 건반) | pad |
+|---|---|---|---|---|---|---|
+| **풀밴드** | ON | ON | ON | ON | ON | ON |
+| **미디엄** | 70% | ON | 50% | ON | 70% | ON |
+| **건반+패드** | OFF | OFF | OFF | ON | 50% | ON |
+| **패드만(기도)** | OFF | OFF | OFF | OFF | OFF | 유지 |
 
 - 프리셋 전환은 버튼 한 번으로 끝나며, 라이브 중에만 쓰는 `풀밴드 → 미디엄 → 건반+패드 → 패드만(통성기도/멘트)` 흐름을 그대로 따릅니다.
 - `건반+패드`, `패드만(기도)`처럼 악기를 빼는 전환은 아래 "박자 경계 크로스페이드"로 처리합니다.
@@ -76,7 +78,7 @@ interface ChannelState {
   - 다이내믹 4단계 버튼 (`풀밴드` / `미디엄` / `건반+패드` / `패드만(기도)`)
   - 섹션 점프 (`벌스` / `프리코러스` / `코러스` / `브릿지` / `아웃트로`)
 - **하단 서랍**:
-  - 5채널 믹서 슬라이더 (볼륨 · 뮤트)
+  - 6채널 믹서 슬라이더 (볼륨 · 뮤트)
   - `이전 곡` / `다음 곡`
 
 ## 6. 라이브 밴드 감각 엔진
@@ -98,6 +100,38 @@ interface ChannelState {
 
 - 마른 신스/샘플을 그대로 내보내지 않고 **따뜻한 홀/플레이트 리버브**와 **마스터 버스 컴프레서 + 소프트 리미터**를 적용합니다.
 - **악기별 EQ 분리**로 킥·베이스 저역 겹침을 줄이고, **인도자·회중 찬양 보컬의 핵심 대역(중역)을 살짝 비워** 예배실 믹싱에 자연스럽게 녹아들도록 설계합니다.
+
+## 7. 오디오/MIDI 엔진 및 무료 SF2 음원 선정 결과
+
+Flutter 본판(Phase 2)의 네이티브 MIDI 합성 엔진과 무료 SF2 음원을 아래와 같이 선정합니다.
+
+### 7.1 오디오 엔진 1픽 — `khuur_synth` 0.2.0
+
+- **선정**: **`khuur_synth` 0.2.0** (`FluidSynth 2.6.2` 번들, `dart:ffi`).
+- Android는 **Oboe** 백엔드에 **16 KB 페이지 정렬**까지 완료되어 있고, iOS도 동적 라이브러리로 올려 **두 플랫폼에서 동일한 음색**을 냅니다.
+- **256 MIDI 채널**, **리버브/코러스**, **오프라인 렌더링**을 지원합니다.
+- 동일 SF2를 넣으면 Android·iOS가 같은 소리를 내므로, Phase 3의 6버스 믹서·휴머나이즈·믹싱 체인을 한 벌의 음원으로 맞춰 갈 수 있습니다.
+
+| 후보 | 판정 | 이유 |
+|---|---|---|
+| **`khuur_synth` 0.2.0** | **1픽** | Android(Oboe, 16 KB 정렬)·iOS 모두 FluidSynth로 **동일 음색**, 256 채널, 리버브/코러스/오프라인 렌더링 |
+| `flutter_midi_pro` 4.0.17 | 비교 대안 | Android FluidSynth / iOS AVFoundation **이원화로 음색 차이** |
+| `flutter_midi_16kb` 0.0.3 | 비교 대안 | **Android 전용** |
+
+### 7.2 라이선스 주의
+
+- `khuur_synth` 자체는 **MIT**지만, 번들된 **`FluidSynth`**(및 Android **`libsndfile`**)는 **`LGPL-2.1-or-later`**입니다.
+- 따라서 앱 내 **오픈소스 고지(`showLicensePage`)** 와 **소스 태그 링크 표시**가 필수이며, **정적 링크 금지**(동적 라이브러리로 링크)를 지켜야 합니다.
+
+### 7.3 무료 SF2 음원 후보
+
+| 음원 | 용도 | 크기·구성 | 라이선스·주의 |
+|---|---|---|---|
+| **`GeneralUser GS v2.0.3`** | **풀밴드 기본 내장 1픽** | ~32 MB, 261프리셋 + 13드럼 킷, FluidSynth 최적화 | 무료 배포/상업 이용 가능. 단, 과거 일부 샘플 출처를 100% 보증할 수 없다는 안내가 있음 |
+| `MuseScore_General` | 엄격한 오픈 라이선스 대안 | SF2 ~206 MB / SF3 ~38 MB | **MIT** |
+| `Salamander C5 Light` | 메인 건반(`piano`) 보강용 | ~24.5 MB | **CC BY 3.0** — 제작자 **Alexander Holm** 표기 필수 |
+
+- 풀밴드 기본 내장은 `GeneralUser GS v2.0.3`, 메인 건반(`piano`) 보강은 `Salamander C5 Light`, 엄격한 오픈 라이선스가 필요할 때의 대안은 `MuseScore_General`(MIT)입니다.
 
 ---
 
