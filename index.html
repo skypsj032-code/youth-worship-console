@@ -977,6 +977,7 @@
     let setlistSaveChain = Promise.resolve();
     let setlistStateWriteChain = Promise.resolve();
     let setlistContentRevision = 0;
+    let setlistSelectionToken = 0;
     const pendingSetlistDeletes = new Set();
 
     let currentBar = 1;
@@ -2009,6 +2010,7 @@
       const item = items[idx];
       const song = buildSongFromSetlistItem(item);
       if (!song) { showToast('저장된 곡을 불러올 수 없습니다.'); return false; }
+      setlistSelectionToken += 1;
       activeSetlistIndex = idx;
       loadSongObject(song);
       applySavedSettings(item.settings);
@@ -2072,6 +2074,7 @@
       activeSetlist = null;
       activeSetlistIndex = 0;
       setlistContentRevision += 1;
+      setlistSelectionToken += 1;
       setlistDeleteArmed = false;
       if (setlistDeleteTimer) { clearTimeout(setlistDeleteTimer); setlistDeleteTimer = null; }
       const nameInput = document.getElementById('setlistNameInput');
@@ -2105,6 +2108,7 @@
       pendingSetlistDeletes.add(id);
       setlistRecords = setlistRecords.filter(rec => rec.id !== id);
       setlistContentRevision += 1;
+      setlistSelectionToken += 1;
       activeSetlist = null;
       activeSetlistIndex = 0;
       const nameInput = document.getElementById('setlistNameInput');
@@ -2183,8 +2187,11 @@
     async function selectSetlist(id) {
       // Wait for any pending writes and re-read the stored records, so switching away and back
       // while a save is in flight selects the newest saved version instead of a stale copy.
+      const token = ++setlistSelectionToken;
       try { await setlistSaveChain; } catch (err) { /* settle */ }
+      if (token !== setlistSelectionToken) return;
       await refreshSetlistRecords();
+      if (token !== setlistSelectionToken) return;
       const rec = setlistRecords.find(r => r.id === id) || null;
       activeSetlist = rec;
       activeSetlistIndex = 0;
