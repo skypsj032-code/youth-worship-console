@@ -3,10 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b1120" />
+  <link rel="manifest" href="./manifest.webmanifest" />
   <title>청년회 MIDI 그랜드 피아노 라이브 반주기</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script><script src="intro-engine.js"></script><script src="key-detector.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script><script src="intro-engine.js"></script><script src="key-detector.js"></script><script src="setlist-store.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
     body {
@@ -156,6 +158,55 @@
             <span class="block text-[10px] text-emerald-300/75 truncate">마디 끝 느려지며 마무리</span>
           </div>
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Worship Setlist (IndexedDB saved) -->
+  <div class="max-w-7xl w-full mx-auto px-3 sm:px-5 pt-3">
+    <div id="setlistPanel" class="glass-panel rounded-2xl p-3 border-sky-500/25">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <span class="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+          <i data-lucide="list-music" class="w-3.5 h-3.5"></i>
+          오늘 찬양 셋리스트 (저장 · 곡별 설정 유지)
+        </span>
+        <span id="setlistStatus" aria-live="polite" class="text-[11px] text-slate-400"></span>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5 mb-2">
+        <select id="setlistSelect" aria-label="저장된 셋리스트 불러오기" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 max-w-[220px] focus:outline-none focus:ring-1 focus:ring-sky-500/60">
+          <option value="">저장된 셋리스트 없음</option>
+        </select>
+        <input id="setlistNameInput" type="text" maxlength="60" placeholder="셋리스트 이름 (예: 주일 오전 찬양)" aria-label="셋리스트 이름" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 w-44 sm:w-56 focus:outline-none focus:ring-1 focus:ring-sky-500/60" />
+        <button id="setlistSaveBtn" type="button" class="inline-flex items-center gap-1 bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold px-2.5 py-1 rounded-lg transition">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i><span id="setlistSaveBtnText">셋리스트 저장</span>
+        </button>
+        <button id="setlistNewBtn" type="button" class="inline-flex items-center gap-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold px-2.5 py-1 rounded-lg transition">
+          <i data-lucide="file-plus" class="w-3.5 h-3.5"></i><span>새 셋리스트</span>
+        </button>
+        <button id="setlistDeleteBtn" type="button" disabled class="inline-flex items-center gap-1 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-semibold px-2.5 py-1 rounded-lg transition disabled:opacity-40">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i><span id="setlistDeleteBtnText">셋리스트 삭제</span>
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 bg-slate-900/70 border border-slate-800 rounded-xl px-2.5 py-2 mb-2">
+        <button id="setlistPrevBtn" type="button" disabled class="inline-flex items-center gap-1 bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-200 text-xs font-bold px-3 py-1.5 rounded-lg transition disabled:opacity-35">
+          <i data-lucide="skip-back" class="w-3.5 h-3.5"></i><span>이전 곡</span>
+        </button>
+        <div class="text-center min-w-[120px] flex-1 sm:flex-none">
+          <span id="setlistPosition" class="block text-[11px] font-bold text-sky-300">0 / 0곡</span>
+          <span id="setlistNowTitle" class="block text-[11px] text-slate-400 truncate max-w-[220px] sm:max-w-[320px] mx-auto">저장된 셋리스트 없음</span>
+        </div>
+        <button id="setlistNextBtn" type="button" disabled class="inline-flex items-center gap-1 bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/40 text-indigo-200 text-xs font-bold px-3 py-1.5 rounded-lg transition disabled:opacity-35">
+          <span>다음 곡</span><i data-lucide="skip-forward" class="w-3.5 h-3.5"></i>
+        </button>
+        <button id="setlistAddCurrentBtn" type="button" class="inline-flex items-center gap-1 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-bold px-3 py-1.5 rounded-lg transition sm:ml-auto">
+          <i data-lucide="plus" class="w-3.5 h-3.5"></i><span>현재 곡 추가</span>
+        </button>
+      </div>
+
+      <div id="setlistItems" class="space-y-1.5 max-h-[190px] overflow-y-auto custom-scroll pr-1">
+        <p class="text-[11px] text-slate-500 py-1">아직 담긴 곡이 없습니다. 반주할 곡과 설정을 맞춘 뒤 <span class="text-amber-300">현재 곡 추가</span>를 누르세요.</p>
       </div>
     </div>
   </div>
@@ -337,6 +388,22 @@
           <input id="padVolSlider" type="range" min="0" max="100" value="55" class="flex-1 accent-indigo-500 cursor-pointer" aria-label="워십 패드 음량" />
           <span id="padVolText" class="text-[11px] text-slate-300 w-8 text-right">55%</span>
         </div>
+
+        <div class="mt-3 pt-3 border-t border-slate-800/80 flex flex-wrap items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+            <span>페이드아웃</span>
+            <select id="fadeOutDurationSelect" aria-label="페이드아웃 시간" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200 focus:outline-none focus:ring-1 focus:ring-rose-500/60">
+              <option value="2">2초</option>
+              <option value="3" selected>3초</option>
+              <option value="4">4초</option>
+            </select>
+          </label>
+          <button id="padKeepFadeBtn" type="button" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 font-bold text-xs sm:text-sm transition">
+            <i data-lucide="volume-off" class="w-4 h-4"></i>
+            <span id="padKeepFadeBtnText">멘트 전환 (패드 유지)</span>
+          </button>
+        </div>
+        <p class="text-[10px] text-slate-500 mt-1.5">피아노·반주만 선택한 시간 동안 부드럽게 페이드아웃하고, 켜져 있는 워십 패드는 그대로 유지합니다.</p>
       </div>
 
       <!-- 3. MIDI Tracks Inspector / Mixer -->
@@ -569,6 +636,7 @@
 
       return {
         title: '나 같은 죄인 살리신 (16마디 정식 편곡)',
+        presetId: 'amazing-grace',
         baseKey: 'G',
         keySource: 'builtin',
         bpm: 72,
@@ -650,6 +718,7 @@
 
       return {
         title: '주 하나님 지으신 모든 세계 (16마디 편곡)',
+        presetId: 'how-great',
         baseKey: 'C',
         keySource: 'builtin',
         bpm: 74,
@@ -695,6 +764,7 @@
         this.padGain = null;
         this.masterVolNode = null;
         this.pianoReverb = null;
+        this.pianoGain = null;
         this.padActive = false;
         this.padNotes = [];
         this.masterVol = 0.85;
@@ -708,7 +778,10 @@
         const limiter = new Tone.Limiter(-1.5).toDestination();
         this.masterVolNode = new Tone.Volume(this._toDb(this.masterVol)).connect(limiter);
         this.pianoReverb = new Tone.Reverb({ decay: 3.0, preDelay: 0.025, wet: 0.32 }).connect(this.masterVolNode);
-        const eq = new Tone.EQ3({ low: 1.5, mid: -0.5, high: 1.0 }).connect(this.pianoReverb);
+        const eq = new Tone.EQ3({ low: 1.5, mid: -0.5, high: 1.0 });
+        // Dedicated piano bus so a ment/prayer fade-out can silence the piano while the pad keeps sounding.
+        this.pianoGain = new Tone.Gain(1).connect(this.pianoReverb);
+        eq.connect(this.pianoGain);
 
         this.sampler = new Tone.Sampler({
           urls: {
@@ -830,6 +903,35 @@
           if (this.fallback) this.fallback.releaseAll(Tone.now());
         } catch (e) {}
       }
+
+      // Fade only the piano/rehearsal bus; the worship pad has its own path to masterVolNode.
+      fadeOutPiano(durationSec = 3) {
+        if (!this.pianoGain) return false;
+        const dur = Math.max(0.1, Number(durationSec) || 3);
+        const now = (typeof Tone.immediate === 'function') ? Tone.immediate() : Tone.now();
+        const gain = this.pianoGain.gain;
+        try { gain.cancelScheduledValues(now); } catch (e) {}
+        let current = 1;
+        try { current = Number(gain.value); } catch (e) {}
+        if (!Number.isFinite(current)) current = 1;
+        current = Math.max(0, Math.min(1, current));
+        try {
+          gain.setValueAtTime(current, now);
+          gain.linearRampToValueAtTime(0, now + dur);
+        } catch (e) {
+          try { gain.rampTo(0, dur); } catch (e2) {}
+        }
+        return true;
+      }
+
+      // Restore the piano bus to its normal level immediately (never stay stuck at 0 after a fade).
+      restorePianoGain() {
+        if (!this.pianoGain) return;
+        const now = (typeof Tone.immediate === 'function') ? Tone.immediate() : Tone.now();
+        const gain = this.pianoGain.gain;
+        try { gain.cancelScheduledValues(now); } catch (e) {}
+        try { gain.setValueAtTime(1, now); } catch (e) {}
+      }
     }
 
     // =========================================================
@@ -851,6 +953,25 @@
     let introPreset = '4';
     let introStartBar = 1;
     let introEndBar = 4;
+
+    // Currently loaded song source (used to snapshot the song into a setlist item)
+    let currentPresetId = 'amazing-grace';
+    let currentMidiBuffer = null;
+    let currentMidiFileName = null;
+
+    // Pad-sustaining fade-out state (piano bus only; the pad is never touched by a fade)
+    let fadeOutTimer = null;
+    let fadeOutGeneration = 0;
+    let pianoFadedOut = false;
+
+    // Worship setlist state (IndexedDB backed)
+    let setlistStore = null;
+    let setlistRecords = [];
+    let activeSetlist = null;
+    let activeSetlistIndex = 0;
+    let setlistReady = false;
+    let setlistDeleteArmed = false;
+    let setlistDeleteTimer = null;
 
     let currentBar = 1;
     let currentBeatInBar = 1;
@@ -1089,6 +1210,7 @@
 
     async function startTransport() {
       await engine.ensureStarted();
+      cancelPianoFadeOut();
       if (isPrayerLoop) stopPrayerLoop();
       if (Tone.Transport.ticks === 0) { lastBoundaryId = 0; skipNextBoundaryCue = false; }
       if (scheduledEventIds.length === 0) scheduleSongOnTransport(); if (Tone.Transport.ticks === 0 && countPlan.enabled && !countActive) { countActive=true; countGeneration++; document.getElementById('countInStatus').textContent='예비박 준비'; applyLoopToTransport(); } if (Tone.Transport.ticks === 0 && introPlan.beats > 0) { introActive = true; applyLoopToTransport(); document.getElementById('introStatus').textContent = `전주 중 (원곡 ${introPlan.startBar || 1}~${introPlan.endBar || introPlan.bars}마디)`; }
@@ -1105,7 +1227,7 @@
       updatePlayUI();
     }
 
-    function jumpToBar(barNum) { resetCount(); engine.releaseAll(); introActive = false; applyLoopToTransport();
+    function jumpToBar(barNum) { resetCount(); cancelPianoFadeOut(); engine.releaseAll(); introActive = false; applyLoopToTransport();
       const beatsPerBar = currentSong.timeSigNum || 4; const quarterNotesPerBeat = 4 / (currentSong.timeSigDen || 4);
       const ticks = Math.round((countPlan.durationQuarterNotes + IntroTimeline.jumpBeat(introPlan, barNum)) * Tone.Transport.PPQ); introActive = false; document.getElementById('introStatus').textContent = '본곡';
       Tone.Transport.ticks = ticks;
@@ -1123,6 +1245,7 @@
 
     async function startPrayerLoop() {
       await engine.ensureStarted();
+      cancelPianoFadeOut();
       stopTransport();
       isPrayerLoop = true;
       prayerChordIdx = 0;
@@ -1156,14 +1279,55 @@
     }
 
     // =========================================================
+    // 5b. Pad-sustaining fade-out (ment / prayer transition)
+    // =========================================================
+    // Cancels any pending fade timer and restores the piano bus to full volume.
+    // Safe to call at any time; never touches the worship pad.
+    function cancelPianoFadeOut() {
+      fadeOutGeneration++;
+      if (fadeOutTimer) { clearTimeout(fadeOutTimer); fadeOutTimer = null; }
+      if (engine && engine.pianoGain) engine.restorePianoGain();
+      pianoFadedOut = false;
+    }
+
+    function handlePadKeepFadeOut() {
+      if (!engine.pianoGain) { showToast('오디오가 아직 준비되지 않았습니다'); return; }
+      if (!isPlaying && !isPrayerLoop) {
+        showToast('반주가 재생 중일 때 사용할 수 있습니다 · 켜져 있는 워십 패드는 그대로 유지됩니다');
+        return;
+      }
+      const select = document.getElementById('fadeOutDurationSelect');
+      const dur = Math.max(1, Math.min(10, Number(select && select.value) || 3));
+      fadeOutGeneration++;
+      if (fadeOutTimer) { clearTimeout(fadeOutTimer); fadeOutTimer = null; }
+      const generation = fadeOutGeneration;
+      pianoFadedOut = true;
+      engine.fadeOutPiano(dur);
+      showToast(`${dur}초 동안 피아노·반주만 부드럽게 페이드아웃합니다 · 워십 패드는 유지`);
+      fadeOutTimer = setTimeout(() => {
+        if (generation !== fadeOutGeneration) return;
+        fadeOutTimer = null;
+        stopPrayerLoop();
+        stopTransport();
+        queuedKeyUp = 0;
+        queuedEnding = false;
+        updateCueStatusUI();
+        showToast(engine.padActive
+          ? `피아노 반주를 멈췄습니다 · ${getCurrentKeyName()}키 워십 패드는 계속 유지합니다`
+          : '피아노 반주를 부드럽게 멈췄습니다');
+      }, Math.round(dur * 1000) + 80);
+    }
+
+    // =========================================================
     // 6. UI Rendering & Sync
     // =========================================================
     function loadSongObject(songObj) { resetCount();
       stopTransport();
       stopPrayerLoop();
+      cancelPianoFadeOut();
       Tone.Transport.stop();
       Tone.Transport.ticks = 0;
-      currentSong = songObj; resetIntroSelection(); introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked, introPlanOptions()); introActive = false; document.getElementById('introStatus').textContent = '본곡 대기';
+      currentSong = songObj; currentPresetId = songObj.presetId || null; currentMidiBuffer = songObj.midiBuffer || null; currentMidiFileName = songObj.midiFileName || null; resetIntroSelection(); introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked, introPlanOptions()); introActive = false; document.getElementById('introStatus').textContent = '본곡 대기';
       transposeSemis = 0;
       currentKeyDetection = resolveKeyDetection(songObj);
       keyBaseOverride = null;
@@ -1350,6 +1514,7 @@
       const wasPlaying = isPlaying || Tone.Transport.state === 'started';
       resetCount();
       stopTransport();
+      cancelPianoFadeOut();
       Tone.Transport.stop();
       Tone.Transport.ticks = 0;
       introActive = false;
@@ -1533,6 +1698,483 @@
     }
 
     // =========================================================
+    // 6b. Worship Setlist (IndexedDB) — save/load/reorder/live prev-next
+    // =========================================================
+    function setSetlistStatus(message, tone) {
+      const el = document.getElementById('setlistStatus');
+      if (!el) return;
+      el.textContent = message || '';
+      el.className = tone === 'warn'
+        ? 'text-[11px] font-semibold text-amber-300/90'
+        : 'text-[11px] text-slate-400';
+    }
+
+    function showSetlistWarning(message) {
+      setSetlistStatus(message, 'warn');
+    }
+
+    function captureSongSettings() {
+      return SetlistStore.normalizeSettings({
+        transposeSemis,
+        baseKey: currentSong.baseKey,
+        keyBaseOverride: keyBaseOverride || null,
+        bpm: currentBpm,
+        dynamicsLevel,
+        melodyGuide: !!document.getElementById('melodyToggleCheck').checked,
+        introEnabled: !!document.getElementById('introEnabledCheck').checked,
+        countInEnabled: !!document.getElementById('countInEnabledCheck').checked,
+        introPreset,
+        introStartBar,
+        introEndBar,
+        loopEnabled,
+        loopStartBar,
+        loopEndBar
+      });
+    }
+
+    function captureSetlistItem() {
+      const source = currentPresetId ? 'builtin' : (currentMidiBuffer ? 'midi' : 'inline');
+      return SetlistStore.createItem({
+        title: currentSong.title,
+        source,
+        presetId: currentPresetId || null,
+        fileName: currentMidiFileName || null,
+        midiBuffer: source === 'midi' && currentMidiBuffer ? currentMidiBuffer.slice(0) : null,
+        songData: source === 'inline' ? JSON.parse(JSON.stringify(currentSong)) : null,
+        settings: captureSongSettings()
+      });
+    }
+
+    function buildSongFromSetlistItem(item) {
+      if (!item) return null;
+      if (item.source === 'builtin') {
+        return item.presetId === 'how-great' ? buildHowGreatThouArt16Bars() : buildAmazingGrace16Bars();
+      }
+      if (item.source === 'midi') {
+        const raw = item.midiBuffer;
+        if (!raw) return null;
+        let buf = null;
+        if (raw instanceof ArrayBuffer) buf = raw.slice(0);
+        else if (ArrayBuffer.isView(raw)) buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+        if (!buf) return null;
+        const parsed = parseStandardMidi(buf);
+        parsed.title = item.title || item.fileName || parsed.title || '업로드한 MIDI';
+        parsed.presetId = null;
+        parsed.midiBuffer = buf;
+        parsed.midiFileName = item.fileName || null;
+        return parsed;
+      }
+      if (item.source === 'inline' && item.songData) {
+        return JSON.parse(JSON.stringify(item.songData));
+      }
+      return null;
+    }
+
+    function applySavedSettings(rawSettings) {
+      const s = SetlistStore.normalizeSettings(rawSettings);
+      const totalBars = Math.max(1, currentSong.totalBars || 1);
+      transposeSemis = s.transposeSemis;
+      if (NOTE_TO_SEMI[s.baseKey] !== undefined) currentSong.baseKey = s.baseKey;
+      keyBaseOverride = s.keyBaseOverride && NOTE_TO_SEMI[s.keyBaseOverride] !== undefined ? s.keyBaseOverride : null;
+      currentBpm = Math.max(45, Math.min(150, s.bpm));
+      document.getElementById('bpmDisplay').textContent = String(currentBpm);
+      dynamicsLevel = s.dynamicsLevel;
+      updateDynamicsUI();
+      document.getElementById('melodyToggleCheck').checked = s.melodyGuide;
+      document.getElementById('introEnabledCheck').checked = s.introEnabled;
+      document.getElementById('countInEnabledCheck').checked = s.countInEnabled;
+
+      introPreset = s.introPreset;
+      introStartBar = clampBarInput(s.introStartBar, totalBars, Math.min(s.introStartBar, totalBars));
+      introEndBar = clampBarInput(s.introEndBar, totalBars, Math.min(s.introEndBar, totalBars));
+      if (introEndBar < introStartBar) introEndBar = introStartBar;
+      introPlan = IntroTimeline.plan(currentSong, document.getElementById('introEnabledCheck').checked, introPlanOptions());
+      introActive = false;
+      document.getElementById('introStatus').textContent = '본곡 대기';
+
+      loopStartBar = clampBarInput(s.loopStartBar, totalBars, Math.min(s.loopStartBar, totalBars));
+      loopEndBar = clampBarInput(s.loopEndBar, totalBars, Math.min(s.loopEndBar, totalBars));
+      if (loopEndBar < loopStartBar) loopEndBar = loopStartBar;
+      loopEnabled = s.loopEnabled;
+
+      resetCount();
+      stopTransport();
+      cancelPianoFadeOut();
+      Tone.Transport.stop();
+      Tone.Transport.ticks = 0;
+      currentBar = 1;
+      currentBeatInBar = 1;
+      queuedKeyUp = 0;
+      queuedEnding = false;
+      lastBoundaryId = 0;
+      skipNextBoundaryCue = false;
+
+      updateKeyUI();
+      updateCueStatusUI();
+      renderLoopRangeOptions();
+      syncIntroControls();
+      updateLoopUI();
+      renderTrackList();
+      updatePositionUI(1, 1);
+      scheduleSongOnTransport();
+    }
+
+    function setlistItemSummary(item) {
+      const s = item.settings;
+      const baseSemi = NOTE_TO_SEMI[s.baseKey] !== undefined ? NOTE_TO_SEMI[s.baseKey] : 0;
+      const curKey = KEYS[(baseSemi + s.transposeSemis + 120) % 12];
+      const sign = s.transposeSemis > 0 ? `+${s.transposeSemis}` : String(s.transposeSemis);
+      const parts = [`${curKey} (${sign})`, `${s.bpm} BPM`];
+      if (s.introEnabled) parts.push(`전주 ${s.introStartBar}~${s.introEndBar}`);
+      if (s.loopEnabled) parts.push(`반복 ${s.loopStartBar}~${s.loopEndBar}`);
+      return parts.join(' · ');
+    }
+
+    function renderSetlistUI() {
+      const listEl = document.getElementById('setlistItems');
+      if (!listEl) return;
+      const sel = document.getElementById('setlistSelect');
+      const nameInput = document.getElementById('setlistNameInput');
+      const posEl = document.getElementById('setlistPosition');
+      const nowEl = document.getElementById('setlistNowTitle');
+      const prevBtn = document.getElementById('setlistPrevBtn');
+      const nextBtn = document.getElementById('setlistNextBtn');
+      const delBtn = document.getElementById('setlistDeleteBtn');
+      const delText = document.getElementById('setlistDeleteBtnText');
+
+      if (sel) {
+        sel.innerHTML = '';
+        if (!setlistRecords.length) {
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = '저장된 셋리스트 없음';
+          sel.appendChild(opt);
+          sel.value = '';
+        } else {
+          setlistRecords.forEach(rec => {
+            const opt = document.createElement('option');
+            opt.value = rec.id;
+            opt.textContent = `${rec.name} (${rec.items.length}곡)`;
+            sel.appendChild(opt);
+          });
+          sel.value = activeSetlist ? activeSetlist.id : '';
+        }
+      }
+
+      const items = activeSetlist && Array.isArray(activeSetlist.items) ? activeSetlist.items : [];
+      if (nameInput && activeSetlist && document.activeElement !== nameInput) nameInput.value = activeSetlist.name;
+
+      listEl.innerHTML = '';
+      if (!items.length) {
+        const p = document.createElement('p');
+        p.className = 'text-[11px] text-slate-500 py-1';
+        p.textContent = '아직 담긴 곡이 없습니다. 반주할 곡과 설정을 맞춘 뒤 현재 곡 추가를 누르세요.';
+        listEl.appendChild(p);
+      } else {
+        items.forEach((item, index) => {
+          const isActive = index === activeSetlistIndex;
+          const row = document.createElement('div');
+          row.className = `setlist-item flex items-center gap-2 rounded-xl border px-2.5 py-1.5 ${isActive ? 'border-amber-400/70 bg-amber-500/10' : 'border-slate-800 bg-slate-900/70'}`;
+          row.dataset.index = String(index);
+          row.dataset.itemId = item.id;
+
+          const order = document.createElement('span');
+          order.className = `w-5 text-center text-[11px] font-bold ${isActive ? 'text-amber-300' : 'text-slate-500'}`;
+          order.textContent = String(index + 1);
+          row.appendChild(order);
+
+          const info = document.createElement('div');
+          info.className = 'min-w-0 flex-1';
+          const titleBtn = document.createElement('button');
+          titleBtn.type = 'button';
+          titleBtn.dataset.action = 'load';
+          titleBtn.className = `block w-full text-left text-xs font-bold truncate ${isActive ? 'text-amber-200' : 'text-slate-200'}`;
+          titleBtn.textContent = item.title;
+          titleBtn.title = item.title;
+          const summary = document.createElement('p');
+          summary.className = 'text-[10px] text-slate-400 truncate';
+          summary.textContent = setlistItemSummary(item);
+          info.appendChild(titleBtn);
+          info.appendChild(summary);
+          row.appendChild(info);
+
+          const actions = document.createElement('div');
+          actions.className = 'flex items-center gap-1';
+          const makeButton = (action, label, text, cls, disabled) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.dataset.action = action;
+            b.setAttribute('aria-label', label);
+            b.className = `w-6 h-6 flex items-center justify-center rounded-md border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-[10px] ${cls}`;
+            b.textContent = text;
+            b.disabled = !!disabled;
+            actions.appendChild(b);
+          };
+          makeButton('up', `${item.title} 위로 이동`, '▲', 'text-slate-300 disabled:opacity-30', index === 0);
+          makeButton('down', `${item.title} 아래로 이동`, '▼', 'text-slate-300 disabled:opacity-30', index === items.length - 1);
+          makeButton('remove', `${item.title} 셋리스트에서 빼기`, '✕', 'text-rose-300', false);
+          row.appendChild(actions);
+          listEl.appendChild(row);
+        });
+      }
+
+      const activePos = items.length ? Math.max(0, Math.min(activeSetlistIndex, items.length - 1)) : 0;
+      if (posEl) posEl.textContent = items.length ? `${activePos + 1} / ${items.length}곡` : '0 / 0곡';
+      if (nowEl) nowEl.textContent = items.length
+        ? items[activePos].title
+        : (activeSetlist ? '곡을 추가하세요' : '저장된 셋리스트 없음');
+      if (prevBtn) prevBtn.disabled = !items.length || activeSetlistIndex <= 0;
+      if (nextBtn) nextBtn.disabled = !items.length || activeSetlistIndex >= items.length - 1;
+      if (delBtn) delBtn.disabled = !activeSetlist;
+      if (delText) delText.textContent = setlistDeleteArmed ? '한 번 더 누르면 삭제' : '셋리스트 삭제';
+
+      if (setlistStore && !setlistStore.persistent) {
+        showSetlistWarning(setlistStore.warning || SetlistStore.UNAVAILABLE_WARNING);
+      } else if (setlistStore) {
+        setSetlistStatus(`이 브라우저에 ${setlistRecords.length}개 셋리스트 저장됨`);
+      }
+    }
+
+    async function refreshSetlistRecords() {
+      if (!setlistStore) { setlistRecords = []; return; }
+      try { setlistRecords = await setlistStore.listSetlists(); } catch (err) { setlistRecords = []; }
+    }
+
+    async function persistSetlistState() {
+      if (!setlistStore) return;
+      try {
+        await setlistStore.setActiveState({
+          activeSetlistId: activeSetlist ? activeSetlist.id : null,
+          activeIndex: activeSetlist ? activeSetlistIndex : 0
+        });
+      } catch (err) { /* state persistence is best-effort */ }
+    }
+
+    async function persistActiveSetlist() {
+      if (!setlistStore || !activeSetlist) return null;
+      const saved = await setlistStore.saveSetlist(activeSetlist);
+      activeSetlist = saved;
+      await refreshSetlistRecords();
+      await persistSetlistState();
+      return saved;
+    }
+
+    async function activateSetlistItem(index, options) {
+      const opts = options && typeof options === 'object' ? options : {};
+      if (!activeSetlist || !Array.isArray(activeSetlist.items) || !activeSetlist.items.length) return false;
+      const items = activeSetlist.items;
+      const idx = Math.max(0, Math.min(items.length - 1, Math.round(Number(index) || 0)));
+      const item = items[idx];
+      const song = buildSongFromSetlistItem(item);
+      if (!song) { showToast('저장된 곡을 불러올 수 없습니다.'); return false; }
+      activeSetlistIndex = idx;
+      loadSongObject(song);
+      applySavedSettings(item.settings);
+      if (engine.padActive) {
+        try { await engine.startPad(getCurrentKeySemi()); } catch (err) { /* pad retune is best-effort */ }
+      }
+      renderSetlistUI();
+      if (!opts.skipPersist) await persistSetlistState();
+      if (!opts.silent) showToast(opts.message || `${idx + 1}/${items.length}번 곡 · ${currentSong.title}`);
+      return true;
+    }
+
+    async function addCurrentSongToSetlist() {
+      if (!setlistStore) { showToast('셋리스트 저장소를 사용할 수 없습니다.'); return; }
+      const nameInput = document.getElementById('setlistNameInput');
+      if (!activeSetlist) {
+        const name = (nameInput && nameInput.value.trim()) || '오늘 찬양 셋리스트';
+        activeSetlist = SetlistStore.createSetlist(name, []);
+        activeSetlistIndex = 0;
+      }
+      const item = captureSetlistItem();
+      activeSetlist.items.push(item);
+      activeSetlistIndex = activeSetlist.items.length - 1;
+      try {
+        await persistActiveSetlist();
+      } catch (err) {
+        showToast('셋리스트 저장 중 오류가 발생했습니다.');
+      }
+      renderSetlistUI();
+      showToast(`"${item.title}"을(를) ${activeSetlistIndex + 1}번 곡으로 담았습니다 (${activeSetlist.items.length}곡)`);
+    }
+
+    async function saveSetlistByName() {
+      if (!setlistStore) return;
+      const nameInput = document.getElementById('setlistNameInput');
+      const typed = (nameInput && nameInput.value.trim()) || '';
+      if (!activeSetlist) {
+        const name = typed || `셋리스트 ${setlistRecords.length + 1}`;
+        activeSetlist = SetlistStore.createSetlist(name, []);
+        activeSetlistIndex = 0;
+      } else if (typed) {
+        activeSetlist.name = typed;
+      }
+      try {
+        await persistActiveSetlist();
+      } catch (err) {
+        showToast('셋리스트 저장 중 오류가 발생했습니다.');
+        return;
+      }
+      renderSetlistUI();
+      showToast(`"${activeSetlist.name}" 셋리스트를 저장했습니다 (${activeSetlist.items.length}곡)`);
+    }
+
+    function startNewSetlist() {
+      activeSetlist = null;
+      activeSetlistIndex = 0;
+      setlistDeleteArmed = false;
+      if (setlistDeleteTimer) { clearTimeout(setlistDeleteTimer); setlistDeleteTimer = null; }
+      const nameInput = document.getElementById('setlistNameInput');
+      if (nameInput) nameInput.value = '';
+      renderSetlistUI();
+      persistSetlistState();
+      showToast('새 셋리스트를 시작합니다 · 이름을 적고 현재 곡을 추가하세요');
+    }
+
+    async function onDeleteSetlistClick() {
+      if (!setlistStore || !activeSetlist) return;
+      if (!setlistDeleteArmed) {
+        setlistDeleteArmed = true;
+        const delText = document.getElementById('setlistDeleteBtnText');
+        if (delText) delText.textContent = '한 번 더 누르면 삭제';
+        if (setlistDeleteTimer) clearTimeout(setlistDeleteTimer);
+        setlistDeleteTimer = setTimeout(() => {
+          setlistDeleteArmed = false;
+          setlistDeleteTimer = null;
+          renderSetlistUI();
+        }, 3500);
+        showToast(`"${activeSetlist.name}" 삭제하려면 버튼을 한 번 더 누르세요`);
+        return;
+      }
+      if (setlistDeleteTimer) { clearTimeout(setlistDeleteTimer); setlistDeleteTimer = null; }
+      setlistDeleteArmed = false;
+      const name = activeSetlist.name;
+      const id = activeSetlist.id;
+      try { await setlistStore.deleteSetlist(id); } catch (err) { /* ignore */ }
+      activeSetlist = null;
+      activeSetlistIndex = 0;
+      await refreshSetlistRecords();
+      await persistSetlistState();
+      const nameInput = document.getElementById('setlistNameInput');
+      if (nameInput) nameInput.value = '';
+      renderSetlistUI();
+      showToast(`"${name}" 셋리스트를 삭제했습니다`);
+    }
+
+    async function moveSetlistItem(index, delta) {
+      if (!activeSetlist) return;
+      const items = activeSetlist.items;
+      const target = index + delta;
+      if (!Number.isInteger(index) || target < 0 || target >= items.length) return;
+      activeSetlist.items = SetlistStore.moveItem(items, index, delta);
+      if (activeSetlistIndex === index) activeSetlistIndex = target;
+      else if (activeSetlistIndex === target) activeSetlistIndex = index;
+      try { await persistActiveSetlist(); } catch (err) { /* ignore */ }
+      renderSetlistUI();
+      showToast(`${target + 1}번 곡으로 순서를 옮겼습니다`);
+    }
+
+    async function removeSetlistItem(index) {
+      if (!activeSetlist) return;
+      const items = activeSetlist.items;
+      if (!Number.isInteger(index) || index < 0 || index >= items.length) return;
+      const removed = items[index];
+      const wasActive = index === activeSetlistIndex;
+      items.splice(index, 1);
+      if (index < activeSetlistIndex) activeSetlistIndex -= 1;
+      else if (wasActive) activeSetlistIndex = Math.max(0, Math.min(activeSetlistIndex, items.length - 1));
+      try {
+        await persistActiveSetlist();
+      } catch (err) { /* ignore */ }
+      if (wasActive && items.length) {
+        await activateSetlistItem(activeSetlistIndex, { silent: true });
+      } else {
+        renderSetlistUI();
+      }
+      showToast(`"${removed.title}"을(를) 셋리스트에서 뺐습니다`);
+    }
+
+    async function switchSetlistSong(delta) {
+      if (!activeSetlist || !activeSetlist.items.length) return;
+      const target = activeSetlistIndex + delta;
+      if (target < 0 || target >= activeSetlist.items.length) return;
+      const targetItem = activeSetlist.items[target];
+      const label = delta > 0 ? '다음 곡' : '이전 곡';
+      await activateSetlistItem(target, { message: `${label} ${target + 1}/${activeSetlist.items.length} · ${targetItem.title}` });
+    }
+
+    async function selectSetlist(id) {
+      const rec = setlistRecords.find(r => r.id === id) || null;
+      activeSetlist = rec;
+      activeSetlistIndex = 0;
+      setlistDeleteArmed = false;
+      if (rec && rec.items.length) {
+        await activateSetlistItem(0, { silent: true });
+        showToast(`"${rec.name}" 셋리스트를 불러왔습니다 (${rec.items.length}곡)`);
+      } else {
+        await persistSetlistState();
+        renderSetlistUI();
+        showToast(rec ? `"${rec.name}" 셋리스트를 불러왔습니다 · 담긴 곡이 아직 없습니다` : '셋리스트 선택을 해제했습니다');
+      }
+    }
+
+    async function initSetlistFeature() {
+      const listEl = document.getElementById('setlistItems');
+      if (listEl) {
+        listEl.addEventListener('click', (e) => {
+          const btn = e.target && e.target.closest ? e.target.closest('button[data-action]') : null;
+          if (!btn || btn.disabled) return;
+          const row = btn.closest('.setlist-item');
+          if (!row) return;
+          const index = Number(row.dataset.index);
+          const action = btn.dataset.action;
+          if (action === 'up') moveSetlistItem(index, -1);
+          else if (action === 'down') moveSetlistItem(index, 1);
+          else if (action === 'remove') removeSetlistItem(index);
+          else if (action === 'load') activateSetlistItem(index);
+        });
+      }
+      document.getElementById('setlistSaveBtn').addEventListener('click', saveSetlistByName);
+      document.getElementById('setlistNewBtn').addEventListener('click', startNewSetlist);
+      document.getElementById('setlistDeleteBtn').addEventListener('click', onDeleteSetlistClick);
+      document.getElementById('setlistAddCurrentBtn').addEventListener('click', addCurrentSongToSetlist);
+      document.getElementById('setlistPrevBtn').addEventListener('click', () => switchSetlistSong(-1));
+      document.getElementById('setlistNextBtn').addEventListener('click', () => switchSetlistSong(1));
+      document.getElementById('setlistSelect').addEventListener('change', (e) => selectSetlist(e.target.value));
+
+      try {
+        if (typeof SetlistStore === 'undefined') throw new Error('SetlistStore module missing');
+        setlistStore = new SetlistStore({
+          onFallback: (warning) => { showSetlistWarning(warning); }
+        });
+        await setlistStore.init();
+        if (!setlistStore.persistent && setlistStore.warning) showSetlistWarning(setlistStore.warning);
+        await refreshSetlistRecords();
+        const state = await setlistStore.getActiveState().catch(() => null);
+        let rec = null;
+        if (setlistRecords.length) {
+          if (state && state.activeSetlistId) rec = setlistRecords.find(r => r.id === state.activeSetlistId) || null;
+          if (!rec) rec = setlistRecords[0];
+        }
+        if (rec) {
+          activeSetlist = rec;
+          const savedIdx = state && state.activeSetlistId === rec.id ? state.activeIndex : 0;
+          activeSetlistIndex = Math.max(0, Math.min(rec.items.length ? rec.items.length - 1 : 0, Number(savedIdx) || 0));
+          if (rec.items.length) await activateSetlistItem(activeSetlistIndex, { silent: true, skipPersist: true });
+        }
+      } catch (err) {
+        setlistStore = null;
+        showSetlistWarning('셋리스트 저장소를 초기화하지 못해 이번에는 저장 기능 없이 동작합니다.');
+      } finally {
+        renderSetlistUI();
+        await persistSetlistState();
+        setlistReady = true;
+        window.setlistReady = true;
+      }
+    }
+
+    // =========================================================
     // 7. File Upload & Event Listeners
     // =========================================================
     async function handleMidiFile(file) {
@@ -1541,6 +2183,9 @@
         const buf = await file.arrayBuffer();
         const parsed = parseStandardMidi(buf);
         parsed.title = file.name.replace(/\.(mid|midi)$/i, '');
+        parsed.presetId = null;
+        parsed.midiBuffer = buf;
+        parsed.midiFileName = file.name;
         loadSongObject(parsed);
         const keyMsg = parsed.keyDetection ? ` · 자동 감지: ${parsed.keyDetection.displayName}` : ' · 키 자동 감지 불가';
         showToast(`"${parsed.title}" MIDI 파일(${parsed.totalBars}마디)을 불러왔습니다!${keyMsg}`);
@@ -1569,7 +2214,7 @@
     });
 
     document.getElementById('playPauseBtn').addEventListener('click', () => {
-      if (isPlaying) stopTransport();
+      if (isPlaying) { cancelPianoFadeOut(); stopTransport(); }
       else startTransport();
     });
 
@@ -1687,6 +2332,7 @@
     });
 
     document.getElementById('worshipPadBtn').addEventListener('click', () => toggleWorshipPad());
+    document.getElementById('padKeepFadeBtn').addEventListener('click', handlePadKeepFadeOut);
     document.getElementById('prayerLoopBtn').addEventListener('click', () => {
       if (isPrayerLoop) stopPrayerLoop();
       else startPrayerLoop();
@@ -1714,6 +2360,7 @@
 
     document.getElementById('cueEndingBtn').addEventListener('click', async () => {
       await engine.ensureStarted();
+      cancelPianoFadeOut();
       if (!isPlaying) {
         engine.playRitardEnding(getCurrentKeySemi());
         setTimeout(() => { if (engine.padActive) toggleWorshipPad(false); }, 3200);
@@ -1727,6 +2374,7 @@
     });
 
     document.getElementById('panicStopBtn').addEventListener('click', () => { if(countActive){resetCount();Tone.Transport.stop();Tone.Transport.ticks=0;introActive=false;applyLoopToTransport();}
+      cancelPianoFadeOut();
       stopTransport();
       stopPrayerLoop();
       queuedKeyUp = 0;
@@ -1751,6 +2399,22 @@
     loadSongObject(buildAmazingGrace16Bars());
     updateDynamicsUI();
     if (window.lucide) window.lucide.createIcons();
+    initSetlistFeature();
+  </script>
+  <script>
+    (function registerOfflineWorker() {
+      'use strict';
+      if (!('serviceWorker' in navigator)) return;
+      var proto = window.location.protocol;
+      var host = window.location.hostname;
+      var allowed = proto === 'https:' || host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
+      if (!allowed) return;
+      window.addEventListener('load', function () {
+        try {
+          navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+        } catch (err) { /* registration failure must never break the app */ }
+      });
+    })();
   </script>
 </body>
 </html>

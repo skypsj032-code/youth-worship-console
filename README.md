@@ -11,9 +11,12 @@
 - **전주 구간 직접 설정**: 전주 길이를 2 · 4 · 8마디, 마지막 4마디, 또는 직접 지정(예: 원곡 13~16마디)으로 골라 그 마디의 원곡을 전주로 연주하고 본곡 1마디로 이어갑니다
 - **기도용 워십 패드 & 기도 피아노 루프**: 현재 키에 맞춰 자동으로 이조되는 성전 패드와 잔잔한 기도 반주 루프 제공
 - **파트별 트랙 ON/OFF**: 오른손 멜로디 가이드만 켜거나 끄고 반주 트랙만 재생 가능
+- **셋리스트 저장 (IndexedDB)**: 오늘 찬양할 곡을 순서대로 담아 이름 붙여 저장·불러오기·삭제·순서 변경. 내장 곡과 업로드한 MIDI(ArrayBuffer)는 물론 곡별 조옮김·기준 키·BPM·전주 구간·A-B 반복·터치/멜로디 설정까지 함께 보관하며, 라이브 중 `이전 곡`/`다음 곡` 버튼으로 원터치 전환합니다 (새로고침 후에도 복원, IndexedDB 불가 환경에서는 임시 메모리 모드로 안내)
+- **패드 유지 페이드아웃**: 멘트·기도 전환 시 `멘트 전환 (패드 유지)` 버튼으로 피아노/반주만 2·3·4초(기본 3초) 동안 부드럽게 페이드아웃하고 켜져 있는 워십 패드는 그대로 유지합니다. 다시 재생하거나 일시정지하면 피아노 음량이 즉시 정상 복원됩니다
+- **오프라인 캐싱 (Service Worker + PWA)**: `sw.js`가 앱 셸을 사전 캐시(`ywc-shell-v1`)해 네트워크가 끊기거나 오프라인에서도 문서와 스크립트를 불러옵니다. `manifest.webmanifest`로 홈 화면 설치(standalone)를 지원하며, HTML은 network-first·정적 파일은 stale-while-revalidate로 갱신합니다
 
 ## 🚀 깃허브 페이지(GitHub Pages) 1분 무료 배포 방법
 1. GitHub에서 새 저장소(Repository)를 만듭니다 (예: `youth-worship-console`, **Public** 선택).
-2. 저장소 화면에서 **Add file → Upload files**를 클릭하고 이 폴더의 파일들(`index.html`, `manifest.json`, `README.md`, `ARCHITECTURE.md`)을 끌어다 놓은 뒤 **Commit changes**를 누릅니다.
+2. 저장소 화면에서 **Add file → Upload files**를 클릭하고 이 폴더의 파일들(`index.html`, `intro-engine.js`, `key-detector.js`, `setlist-store.js`, `sw.js`, `manifest.webmanifest`, `manifest.json`, `README.md`, `ARCHITECTURE.md`)을 끌어다 놓은 뒤 **Commit changes**를 누릅니다.
 3. 상단 **Settings → Pages** 메뉴로 이동해 Branch를 `main` / `/ (root)`로 선택하고 **Save**를 누릅니다.
 4. 약 1분 뒤 생성되는 주소(`https://<깃허브아이디>.github.io/<저장소명>/`)를 청년회 단톡방에 공유하면 스마트폰·태블릿·노트북 어디서나 설치 없이 바로 실행할 수 있습니다.
