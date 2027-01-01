@@ -222,11 +222,15 @@ test('uploaded MIDI is kept in the setlist (ArrayBuffer + meta + settings) and r
 
   const melody = [{ tick: 0, midi: 50, duration: 480 }, { tick: 0, midi: 57, duration: 480 }, { tick: 480, midi: 62, duration: 480 }, { tick: 960, midi: 66, duration: 480 }, { tick: 1440, midi: 69, duration: 480 }, { tick: 1920, midi: 74, duration: 960 }];
   const drums = [{ tick: 0, midi: 60, duration: 240 }, { tick: 480, midi: 64, duration: 240 }];
-  const buffer = midiFile([noteEvents(melody, 0), noteEvents(drums, 9)]);
+  // 172 BPM (supported by parseStandardMidi up to 180) must survive setlist save/restore unclamped.
+  const tempoUs = Math.round(60000000 / 172);
+  const tempoEvent = { tick: 0, order: -1, bytes: [0xff, 0x51, 0x03, (tempoUs >> 16) & 0xff, (tempoUs >> 8) & 0xff, tempoUs & 0xff] };
+  const buffer = midiFile([[...noteEvents(melody, 0), tempoEvent], noteEvents(drums, 9)]);
 
   await page.setInputFiles('#midiFileInput', { name: 'd-major-test.mid', mimeType: 'audio/midi', buffer });
   await expect(page.locator('#songTitleLabel')).toHaveText('d-major-test');
   await expect(page.locator('#keyDisplay')).toHaveText('D (0)');
+  await expect(page.locator('#bpmDisplay')).toHaveText('172');
   await expect(page.locator('#keyBaseControl')).toBeVisible();
 
   await page.click('#keyUpBtn');
@@ -251,11 +255,12 @@ test('uploaded MIDI is kept in the setlist (ArrayBuffer + meta + settings) and r
   expect(stored.source).toBe('midi');
   expect(stored.fileName).toBe('d-major-test.mid');
   expect(stored.byteLength).toBe(buffer.length);
-  expect(stored.settings).toMatchObject({ baseKey: 'D', transposeSemis: 1, introPreset: '2', introStartBar: 1, introEndBar: 2 });
+  expect(stored.settings).toMatchObject({ baseKey: 'D', transposeSemis: 1, bpm: 172, introPreset: '2', introStartBar: 1, introEndBar: 2 });
 
   await reloadRestored(page);
   await expect(page.locator('#songTitleLabel')).toHaveText('d-major-test');
   await expect(page.locator('#keyDisplay')).toHaveText('Eb (+1)');
+  await expect(page.locator('#bpmDisplay')).toHaveText('172');
   await expect(page.locator('#keyBaseControl')).toBeVisible();
   await expect(page.locator('#keyBaseSelect')).toHaveValue('D');
   await expect(page.locator('#introPresetSelect')).toHaveValue('2');

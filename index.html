@@ -1782,7 +1782,7 @@
       transposeSemis = s.transposeSemis;
       if (NOTE_TO_SEMI[s.baseKey] !== undefined) currentSong.baseKey = s.baseKey;
       keyBaseOverride = s.keyBaseOverride && NOTE_TO_SEMI[s.keyBaseOverride] !== undefined ? s.keyBaseOverride : null;
-      currentBpm = Math.max(45, Math.min(150, s.bpm));
+      currentBpm = Math.max(45, Math.min(180, s.bpm));
       document.getElementById('bpmDisplay').textContent = String(currentBpm);
       dynamicsLevel = s.dynamicsLevel;
       updateDynamicsUI();

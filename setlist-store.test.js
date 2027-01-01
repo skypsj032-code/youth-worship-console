@@ -47,6 +47,9 @@ test('normalizeSettings fills defaults and clamps invalid values', () => {
   assert.equal(s.loopEnabled, true);
   assert.equal(s.loopStartBar, 9);
   assert.equal(s.loopEndBar, 9);
+  // Uploaded MIDI supports up to 180 BPM in parseStandardMidi, so stored settings must keep that range.
+  assert.equal(SetlistStore.normalizeSettings({ bpm: 172 }).bpm, 172);
+  assert.equal(SetlistStore.normalizeSettings({ bpm: 999 }).bpm, 180);
 });
 
 test('setlist CRUD: save, list, get, rename, delete', async () => {

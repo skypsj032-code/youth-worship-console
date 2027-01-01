@@ -90,7 +90,7 @@
       transposeSemis: toIntInRange(s.transposeSemis, DEFAULT_SETTINGS.transposeSemis, -6, 6),
       baseKey,
       keyBaseOverride,
-      bpm: toIntInRange(s.bpm, DEFAULT_SETTINGS.bpm, 45, 150),
+      bpm: toIntInRange(s.bpm, DEFAULT_SETTINGS.bpm, 45, 180),
       dynamicsLevel: toIntInRange(s.dynamicsLevel, DEFAULT_SETTINGS.dynamicsLevel, 1, 3),
       melodyGuide: toBool(s.melodyGuide, DEFAULT_SETTINGS.melodyGuide),
       introEnabled: toBool(s.introEnabled, DEFAULT_SETTINGS.introEnabled),
