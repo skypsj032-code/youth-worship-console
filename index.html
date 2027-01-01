@@ -972,6 +972,10 @@
     let setlistReady = false;
     let setlistDeleteArmed = false;
     let setlistDeleteTimer = null;
+    // Writes are serialized so a slow IndexedDB save cannot reorder state, and pending saves never
+    // replace a setlist the user has already switched away from.
+    let setlistSaveChain = Promise.resolve();
+    let setlistStateWriteChain = Promise.resolve();
 
     let currentBar = 1;
     let currentBeatInBar = 1;
@@ -1940,21 +1944,42 @@
       try { setlistRecords = await setlistStore.listSetlists(); } catch (err) { setlistRecords = []; }
     }
 
-    async function persistSetlistState() {
-      if (!setlistStore) return;
-      try {
-        await setlistStore.setActiveState({
-          activeSetlistId: activeSetlist ? activeSetlist.id : null,
-          activeIndex: activeSetlist ? activeSetlistIndex : 0
-        });
-      } catch (err) { /* state persistence is best-effort */ }
+    function queueSetlistSave(task) {
+      const result = setlistSaveChain.then(task, task);
+      setlistSaveChain = result.catch(() => {});
+      return result;
+    }
+
+    function persistSetlistState() {
+      if (!setlistStore) return Promise.resolve();
+      const state = {
+        activeSetlistId: activeSetlist ? activeSetlist.id : null,
+        activeIndex: activeSetlist ? activeSetlistIndex : 0
+      };
+      const result = setlistStateWriteChain
+        .then(() => setlistStore.setActiveState(state))
+        .catch(() => { /* state persistence is best-effort */ });
+      setlistStateWriteChain = result;
+      return result;
     }
 
     async function persistActiveSetlist() {
       if (!setlistStore || !activeSetlist) return null;
-      const saved = await setlistStore.saveSetlist(activeSetlist);
+      const targetId = activeSetlist.id;
+      const snapshot = SetlistStore.normalizeSetlist(activeSetlist);
+      const saved = await queueSetlistSave(() => setlistStore.saveSetlist(snapshot));
+      if (!activeSetlist || activeSetlist.id !== targetId) {
+        // The user selected another setlist, started a new one, or deleted it while this save was pending.
+        await refreshSetlistRecords();
+        renderSetlistUI();
+        return saved;
+      }
       activeSetlist = saved;
       await refreshSetlistRecords();
+      if (!activeSetlist || activeSetlist.id !== targetId) {
+        renderSetlistUI();
+        return saved;
+      }
       await persistSetlistState();
       return saved;
     }
@@ -1990,11 +2015,13 @@
       const item = captureSetlistItem();
       activeSetlist.items.push(item);
       activeSetlistIndex = activeSetlist.items.length - 1;
+      const targetId = activeSetlist.id;
       try {
         await persistActiveSetlist();
       } catch (err) {
         showToast('셋리스트 저장 중 오류가 발생했습니다.');
       }
+      if (!activeSetlist || activeSetlist.id !== targetId) return;
       renderSetlistUI();
       showToast(`"${item.title}"을(를) ${activeSetlistIndex + 1}번 곡으로 담았습니다 (${activeSetlist.items.length}곡)`);
     }
@@ -2010,12 +2037,14 @@
       } else if (typed) {
         activeSetlist.name = typed;
       }
+      const targetId = activeSetlist.id;
       try {
         await persistActiveSetlist();
       } catch (err) {
         showToast('셋리스트 저장 중 오류가 발생했습니다.');
         return;
       }
+      if (!activeSetlist || activeSetlist.id !== targetId) return;
       renderSetlistUI();
       showToast(`"${activeSetlist.name}" 셋리스트를 저장했습니다 (${activeSetlist.items.length}곡)`);
     }
@@ -2052,6 +2081,11 @@
       const name = activeSetlist.name;
       const id = activeSetlist.id;
       try { await setlistStore.deleteSetlist(id); } catch (err) { /* ignore */ }
+      if (activeSetlist && activeSetlist.id !== id) {
+        await refreshSetlistRecords();
+        renderSetlistUI();
+        return;
+      }
       activeSetlist = null;
       activeSetlistIndex = 0;
       await refreshSetlistRecords();
@@ -2070,7 +2104,9 @@
       activeSetlist.items = SetlistStore.moveItem(items, index, delta);
       if (activeSetlistIndex === index) activeSetlistIndex = target;
       else if (activeSetlistIndex === target) activeSetlistIndex = index;
+      const targetId = activeSetlist.id;
       try { await persistActiveSetlist(); } catch (err) { /* ignore */ }
+      if (!activeSetlist || activeSetlist.id !== targetId) return;
       renderSetlistUI();
       showToast(`${target + 1}번 곡으로 순서를 옮겼습니다`);
     }
@@ -2081,12 +2117,14 @@
       if (!Number.isInteger(index) || index < 0 || index >= items.length) return;
       const removed = items[index];
       const wasActive = index === activeSetlistIndex;
+      const targetId = activeSetlist.id;
       items.splice(index, 1);
       if (index < activeSetlistIndex) activeSetlistIndex -= 1;
       else if (wasActive) activeSetlistIndex = Math.max(0, Math.min(activeSetlistIndex, items.length - 1));
       try {
         await persistActiveSetlist();
       } catch (err) { /* ignore */ }
+      if (!activeSetlist || activeSetlist.id !== targetId) return;
       if (wasActive && items.length) {
         await activateSetlistItem(activeSetlistIndex, { silent: true });
       } else {

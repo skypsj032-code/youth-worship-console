@@ -58,7 +58,12 @@ async function handleDocument(request, event) {
   try {
     const fresh = await fetch(request);
     if (fresh && fresh.ok) {
-      const update = cache.put(INDEX_URL, fresh.clone()).catch(() => {});
+      // Keep both the directory URL and index.html aliases in sync, otherwise an offline visit to `./`
+      // (the manifest start_url) would serve the installation-time HTML after an HTML-only deploy.
+      const update = Promise.all([
+        cache.put(INDEX_URL, fresh.clone()).catch(() => {}),
+        cache.put(ROOT_URL, fresh.clone()).catch(() => {})
+      ]).then(() => undefined);
       if (event && typeof event.waitUntil === 'function') event.waitUntil(update);
     }
     return fresh;

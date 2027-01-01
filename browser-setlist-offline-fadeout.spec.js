@@ -309,6 +309,27 @@ test('service worker registers, precaches the app shell and serves it while offl
 
   await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 5000 });
 
+  // An online navigation must refresh both cached document aliases (`./` and `index.html`),
+  // so an offline visit to `./` never falls back to installation-time HTML.
+  await page.evaluate(async () => {
+    const cache = await caches.open('ywc-shell-v1');
+    const stale = '<!doctype html><title>stale-shell</title>';
+    const headers = { 'Content-Type': 'text/html; charset=utf-8' };
+    await cache.put(new URL('./', location.href).href, new Response(stale, { headers }));
+    await cache.put(new URL('./index.html', location.href).href, new Response(stale, { headers }));
+  });
+  await page.reload();
+  await page.waitForFunction(() => typeof Tone !== 'undefined' && window.setlistReady === true, null, { timeout: 20000 });
+  await expect.poll(async () => page.evaluate(async () => {
+    const cache = await caches.open('ywc-shell-v1');
+    const root = await cache.match(new URL('./', location.href).href);
+    const index = await cache.match(new URL('./index.html', location.href).href);
+    if (!root || !index) return false;
+    const [rootText, indexText] = await Promise.all([root.text(), index.text()]);
+    return rootText.includes('setlistPanel') && indexText.includes('setlistPanel') && !rootText.includes('stale-shell');
+  }), { timeout: 10000 }).toBe(true);
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 5000 });
+
   // Go offline: cached same-origin shell files must still be served by the service worker
   await page.context().setOffline(true);
   try {
@@ -407,6 +428,59 @@ test('pad-sustaining fade-out: piano fades and stops while the pad keeps soundin
   await expect.poll(() => page.evaluate(() => engine.padActive)).toBe(false);
   await expect(page.locator('#padStatusBadge')).toHaveText('OFF');
   expect(await page.evaluate(() => engine.pianoGain.gain.value)).toBeGreaterThan(0.97);
+  expect(errors).toEqual([]);
+});
+
+test('switching to a new setlist while a save is pending does not restore the old setlist', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+
+  await page.fill('#setlistNameInput', '원래 셋리스트');
+  await page.click('#setlistAddCurrentBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+  const originalId = await page.evaluate(() => activeSetlist.id);
+
+  // Hold the next IndexedDB save until we explicitly release it
+  await page.evaluate(() => {
+    const original = setlistStore.saveSetlist.bind(setlistStore);
+    window.__releasePendingSave = null;
+    setlistStore.saveSetlist = (record) => new Promise((resolve, reject) => {
+      window.__releasePendingSave = () => original(record).then(resolve, reject);
+    });
+  });
+
+  await page.selectOption('#presetSelect', 'how-great');
+  await page.click('#setlistAddCurrentBtn');
+  await expect.poll(() => page.evaluate(() => typeof window.__releasePendingSave === 'function')).toBe(true);
+
+  // While the save is still pending, switch to a fresh setlist
+  await page.click('#setlistNewBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(0);
+  expect(await page.evaluate(() => activeSetlist)).toBeNull();
+
+  // Release the old save: it must not overwrite the fresh selection or its active state
+  await page.evaluate(() => { const release = window.__releasePendingSave; window.__releasePendingSave = null; release(); });
+  await expect.poll(() => page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    const list = await s.listSetlists();
+    return list.length === 1 && list[0].items.length === 2;
+  }), { timeout: 5000 }).toBe(true);
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => ({ active: activeSetlist, position: document.getElementById('setlistPosition').textContent }))).toEqual({ active: null, position: '0 / 0곡' });
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(0);
+  await expect(page.locator('#setlistNameInput')).toHaveValue('');
+  expect((await page.evaluate(async () => { const s = new SetlistStore(); await s.init(); return s.getActiveState(); })).activeSetlistId).toBeNull();
+
+  const stored = await page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    const list = await s.listSetlists();
+    return { id: list[0].id, name: list[0].name, items: list[0].items.length };
+  });
+  expect(stored).toEqual({ id: originalId, name: '원래 셋리스트', items: 2 });
+  await expect(page.locator('#setlistSelect option')).toHaveCount(1);
+  await expect(page.locator('#setlistSelect option').first()).toContainText('원래 셋리스트 (2곡)');
   expect(errors).toEqual([]);
 });
 

@@ -195,6 +195,28 @@ test('restore across store instances: list, active setlist and active index', as
   assert.deepEqual((await second.listSetlists()).map(r => r.id), [recB.id]);
 });
 
+test('saveSetlist snapshots the record before awaiting the adapter', async () => {
+  class SlowAdapter extends MemoryAdapter {
+    async get(storeName, key) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      return super.get(storeName, key);
+    }
+  }
+  const store = new SetlistStore({ adapter: new SlowAdapter() });
+  await store.init();
+  const rec = await store.saveSetlist({ name: '원본', items: [builtin('A')] });
+  const editing = { ...rec, name: '수정', items: [...rec.items, builtin('B')] };
+  const pending = store.saveSetlist(editing);
+  editing.name = '저장 후 변경';
+  editing.items.push(builtin('C'));
+  const saved = await pending;
+  assert.equal(saved.name, '수정');
+  assert.deepEqual(saved.items.map(x => x.title), ['A', 'B']);
+  const reloaded = await store.getSetlist(rec.id);
+  assert.equal(reloaded.name, '수정');
+  assert.deepEqual(reloaded.items.map(x => x.title), ['A', 'B']);
+});
+
 test('falls back to in-memory storage when IndexedDB is unavailable or fails to open', async () => {
   const warnings = [];
   const store = new SetlistStore({

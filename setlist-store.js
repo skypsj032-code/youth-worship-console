@@ -334,17 +334,19 @@
     }
 
     async saveSetlist(record) {
-      await this._ensure();
       const input = record && typeof record === 'object' ? record : {};
+      // Snapshot before the first await so later edits to the caller's object cannot leak into this save.
+      const base = normalizeSetlist(input);
+      await this._ensure();
       let existing = null;
       if (input.id) {
         try { existing = await this.adapter.get(STORES.setlists, input.id); } catch (err) { existing = null; }
       }
       const now = nextTimestamp();
       const normalized = normalizeSetlist({
-        ...input,
-        id: input.id || generateId('setlist'),
-        createdAt: existing && existing.createdAt ? existing.createdAt : (input.createdAt || now),
+        ...base,
+        id: input.id || base.id,
+        createdAt: existing && existing.createdAt ? existing.createdAt : (input.createdAt || base.createdAt),
         updatedAt: now
       });
       await this.adapter.put(STORES.setlists, normalized);
