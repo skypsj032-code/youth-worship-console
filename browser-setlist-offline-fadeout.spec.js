@@ -117,6 +117,12 @@ test('setlist: add songs → reload restore → reorder → next/prev switch →
   await expect(page.locator('#setlistItems .setlist-item').nth(1).locator('[data-action="load"]')).toHaveText(AMAZING);
   await expect(page.locator('#setlistPosition')).toHaveText('1 / 2곡');
   await expect(page.locator('#songTitleLabel')).toHaveText(HOW_GREAT);
+  await expect.poll(() => page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    const list = await s.listSetlists();
+    return list[0].items.map(i => i.title);
+  }), { timeout: 5000 }).toEqual([HOW_GREAT, AMAZING]);
 
   await reloadRestored(page);
   await expect(page.locator('#setlistItems .setlist-item').nth(0).locator('[data-action="load"]')).toHaveText(HOW_GREAT);
@@ -158,6 +164,11 @@ test('setlist: add songs → reload restore → reorder → next/prev switch →
   await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(0);
   await expect(page.locator('#setlistPosition')).toHaveText('0 / 0곡');
   await expect(page.locator('#setlistSelect option:checked')).toHaveText('저장된 셋리스트 없음');
+  await expect.poll(() => page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    return (await s.listSetlists()).length;
+  }), { timeout: 5000 }).toBe(0);
 
   await reloadRestored(page);
   await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(0);
@@ -632,6 +643,63 @@ test('confirming delete while a save is pending leaves the setlist deleted', asy
     await s.init();
     return (await s.listSetlists()).length;
   })).toBe(0);
+  expect(errors).toEqual([]);
+});
+
+test('rapid deletes while a save is pending remove the visible songs, not stale row indexes', async ({ page }) => {
+  const errors = collectErrors(page);
+  await openApp(page);
+
+  await page.fill('#setlistNameInput', '빠른 삭제');
+  await page.click('#setlistAddCurrentBtn');
+  await page.selectOption('#presetSelect', 'how-great');
+  await page.click('#setlistAddCurrentBtn');
+  await page.selectOption('#presetSelect', 'amazing-grace');
+  await page.click('#setlistAddCurrentBtn');
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(3);
+
+  await page.evaluate(() => {
+    const original = setlistStore.saveSetlist.bind(setlistStore);
+    window.__pendingSaves = [];
+    setlistStore.saveSetlist = (record) => new Promise((resolve, reject) => {
+      window.__pendingSaves.push(() => original(record).then(resolve, reject));
+    });
+    window.__releaseNextSave = () => {
+      const release = window.__pendingSaves.shift();
+      if (release) release();
+      return !!release;
+    };
+  });
+
+  // Delete A (row 0) while the save is delayed; the list must re-render immediately.
+  await page.locator('#setlistItems .setlist-item[data-index="0"] [data-action="remove"]').click();
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(2);
+  await expect(page.locator('#setlistItems .setlist-item').nth(0).locator('[data-action="load"]')).toHaveText(HOW_GREAT);
+  await expect(page.locator('#setlistItems .setlist-item').nth(1).locator('[data-action="load"]')).toHaveText(AMAZING);
+  await expect.poll(() => page.evaluate(() => window.__pendingSaves.length)).toBe(1);
+
+  // Delete the visible B row right away, before the first save finished.
+  await page.locator('#setlistItems .setlist-item', { hasText: HOW_GREAT }).locator('[data-action="remove"]').click();
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+  await expect(page.locator('#setlistItems .setlist-item [data-action="load"]')).toHaveText(AMAZING);
+  expect(await page.evaluate(() => activeSetlist.items.map(i => i.title))).toEqual([AMAZING]);
+
+  // Release the two queued saves; the surviving item must be C (AMAZING), never the deleted B.
+  await page.evaluate(() => window.__releaseNextSave());
+  await expect.poll(() => page.evaluate(() => window.__pendingSaves.length)).toBe(1);
+  await page.evaluate(() => window.__releaseNextSave());
+  await expect.poll(() => page.evaluate(async () => {
+    const s = new SetlistStore();
+    await s.init();
+    const list = await s.listSetlists();
+    return list.length === 1 && list[0].items.length === 1 ? list[0].items[0].title : 'pending';
+  }), { timeout: 5000 }).toBe(AMAZING);
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+  await expect(page.locator('#setlistItems .setlist-item [data-action="load"]')).toHaveText(AMAZING);
+
+  await reloadRestored(page);
+  await expect(page.locator('#setlistItems .setlist-item')).toHaveCount(1);
+  await expect(page.locator('#setlistItems .setlist-item [data-action="load"]')).toHaveText(AMAZING);
   expect(errors).toEqual([]);
 });
 

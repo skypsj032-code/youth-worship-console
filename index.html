@@ -2129,6 +2129,8 @@
       else if (activeSetlistIndex === target) activeSetlistIndex = index;
       setlistContentRevision += 1;
       const targetId = activeSetlist.id;
+      // Render right away so rapid up/down clicks act on the updated order.
+      renderSetlistUI();
       try { await persistActiveSetlist(); } catch (err) { /* ignore */ }
       if (!activeSetlist || activeSetlist.id !== targetId) return;
       renderSetlistUI();
@@ -2146,6 +2148,9 @@
       if (index < activeSetlistIndex) activeSetlistIndex -= 1;
       else if (wasActive) activeSetlistIndex = Math.max(0, Math.min(activeSetlistIndex, items.length - 1));
       setlistContentRevision += 1;
+      // Render right away so the visible rows (and their item ids) match the mutated list
+      // even while IndexedDB is still saving.
+      renderSetlistUI();
       try {
         await persistActiveSetlist();
       } catch (err) { /* ignore */ }
@@ -2190,8 +2195,14 @@
           const btn = e.target && e.target.closest ? e.target.closest('button[data-action]') : null;
           if (!btn || btn.disabled) return;
           const row = btn.closest('.setlist-item');
-          if (!row) return;
-          const index = Number(row.dataset.index);
+          if (!row || !activeSetlist) return;
+          // Resolve the target by stable item id (not the rendered row index) so a pending save
+          // or re-render can never make a click delete/move the wrong song.
+          const itemId = row.dataset.itemId;
+          const items = Array.isArray(activeSetlist.items) ? activeSetlist.items : [];
+          let index = itemId ? items.findIndex(it => it.id === itemId) : -1;
+          if (index < 0 && !itemId) index = Number(row.dataset.index);
+          if (!Number.isInteger(index) || index < 0) return;
           const action = btn.dataset.action;
           if (action === 'up') moveSetlistItem(index, -1);
           else if (action === 'down') moveSetlistItem(index, 1);
