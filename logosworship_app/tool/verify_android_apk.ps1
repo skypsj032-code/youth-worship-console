@@ -404,18 +404,18 @@ if ($verify.Text -match '(?i)CN\s*=\s*Android Debug') {
 }
 Write-Pass "Single signer verified; no Signer #2, proof-of-rotation, or Android Debug CN."
 
-$signerDn = $verify.Lines | Where-Object { $_ -match '^Signer #1 certificate DN:' } | Select-Object -First 1
+$signerDn = $verify.Lines | Where-Object { $_ -match '^(Signer #1|V[0-9.]+ Signer:) certificate DN:' } | Select-Object -First 1
 if ($signerDn) {
     Write-Info $signerDn
 }
 
-$shaLine = $verify.Lines | Where-Object { $_ -match '^Signer #1 certificate SHA-256 digest:\s*(.+)$' } | Select-Object -First 1
-if (-not $shaLine) {
+$shaLines = @($verify.Lines | Where-Object { $_ -match '^(Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest:\s*(.+)$' })
+if ($shaLines.Count -ne 1) {
     Write-Host $verify.Text
-    Fail "Could not extract 'Signer #1 certificate SHA-256 digest' from apksigner output."
+    Fail "Expected exactly 1 certificate SHA-256 digest line from apksigner output, found $($shaLines.Count)."
 }
-$null = $shaLine -match '^Signer #1 certificate SHA-256 digest:\s*(.+)$'
-$actualSha256 = Normalize-Sha256 $Matches[1]
+$null = $shaLines[0] -match '^(Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest:\s*(.+)$'
+$actualSha256 = Normalize-Sha256 $Matches[2]
 if ($actualSha256 -notmatch '^[0-9a-f]{64}$') {
     Fail "Extracted certificate SHA-256 is invalid: $actualSha256"
 }

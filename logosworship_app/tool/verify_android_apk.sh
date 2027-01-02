@@ -401,16 +401,23 @@ if printf '%s\n' "$VERIFY_OUT" | grep -Eiq 'CN[[:space:]]*=[[:space:]]*Android D
 fi
 pass "Single signer verified; no Signer #2, proof-of-rotation, or Android Debug CN."
 
-SIGNER_DN="$(printf '%s\n' "$VERIFY_OUT" | grep -E '^Signer #1 certificate DN:' | head -n 1 || true)"
+SIGNER_DN="$(printf '%s\n' "$VERIFY_OUT" | grep -E '^(Signer #1|V[0-9.]+ Signer:) certificate DN:' | head -n 1 || true)"
 if [[ -n "$SIGNER_DN" ]]; then
   info "$SIGNER_DN"
 fi
 
-CERT_SHA256_RAW="$(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^Signer #1 certificate SHA-256 digest:[[:space:]]*(.+)$/\1/p' | head -n 1 || true)"
-if [[ -z "$CERT_SHA256_RAW" ]]; then
+CERT_SHA256_LINES=()
+while IFS= read -r sha_line; do
+  if [[ "$sha_line" =~ [^[:space:]] ]]; then
+    CERT_SHA256_LINES+=("$sha_line")
+  fi
+done < <(printf '%s\n' "$VERIFY_OUT" | sed -nE 's/^(Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest:[[:space:]]*(.+)$/\2/p')
+
+if ((${#CERT_SHA256_LINES[@]} != 1)); then
   echo "$VERIFY_OUT" >&2
-  fail "Could not extract 'Signer #1 certificate SHA-256 digest' from apksigner output."
+  fail "Expected exactly 1 certificate SHA-256 digest line from apksigner output, found ${#CERT_SHA256_LINES[@]}."
 fi
+CERT_SHA256_RAW="${CERT_SHA256_LINES[0]}"
 
 ACTUAL_SHA256="$(normalize_sha256 "$CERT_SHA256_RAW")"
 if [[ ! "$ACTUAL_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
