@@ -2,8 +2,8 @@
   "versionName": "1.0.0",
   "versionCode": 1,
   "driveFileId": "",
-  "downloadUrl": "",
-  "sha256": "",
+  "downloadUrl": "https://github.com/skypsj032-code/youth-worship-console/releases/download/v1.0.0/LogosWorship-1.0.0.apk",
+  "sha256": "4b504a77146b1f7855ccfb134879f43355aa8507bfd01a65548b18c8e0bbac9f",
   "notes": [
     "리허설과 라이브 모드를 분리하고 가사·코드·셋리스트를 로컬에 저장합니다.",
     "반주·보컬 페이더와 패드 유지 전환을 지원합니다.",
