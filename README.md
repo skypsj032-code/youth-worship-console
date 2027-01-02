@@ -1,6 +1,8 @@
-# 🎹 LogosWorship (로고스 워십) — 청년회 MIDI 그랜드 피아노 라이브 반주기
+# 🎹 LogosWorship (로고스 워십) — 예배 반주 콘솔
 
-**LogosWorship (로고스 워십)**은 악기 연주자 없이도 청년회 오전 모임에서 **실제 그랜드 피아노 음원(Salamander Grand Piano)**으로 찬양 MIDI 파일을 연주하고, 라이브 상황에 맞춰 **키업 예약 · 구간 반복 · 기도용 워십 패드 · 자연스러운 엔딩**을 원터치로 지휘하는 웹앱입니다.
+> ⚠️ **웹 버전 개발 중단(동결) 안내**: 이 저장소 루트의 웹 프로토타입(`index.html`, `intro-engine.js`, `key-detector.js`, `setlist-store.js`, `sw.js`, `manifest.*`)은 **개발을 중단(동결)**했으며, 검증된 로직 명세(읽기 전용)로만 보존합니다. 앞으로 모든 신규 개발과 수정은 **Flutter 본판(`logosworship_app/`)**에서만 진행합니다.
+
+**LogosWorship (로고스 워십)**은 악기 연주자가 없거나 일부만 참여해도 예배가 끊기지 않도록 지원하는 라이브 찬양 반주 콘솔입니다. (아래 설명은 동결된 Phase 1 웹 프로토타입 기준 기록입니다.)
 
 🗺️ 제품 방향과 단계별 계획은 [ROADMAP.md](./ROADMAP.md), 채널 믹서·라이브 밴드 감각 설계는 [docs/MIXER_DESIGN.md](./docs/MIXER_DESIGN.md)를 참고하세요.
 

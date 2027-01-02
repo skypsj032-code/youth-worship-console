@@ -1,0 +1,198 @@
+name: LogosWorship Android
+
+on:
+  push:
+    paths:
+      - 'logosworship_app/**'
+      - '.github/workflows/logosworship-android.yml'
+  pull_request:
+    paths:
+      - 'logosworship_app/**'
+      - '.github/workflows/logosworship-android.yml'
+  workflow_dispatch:
+    inputs:
+      require_signed:
+        description: Fail if release signing secrets are unavailable
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.38.7'
+
+      - name: Prepare release signing
+        id: signing
+        shell: bash
+        env:
+          REQUIRE_SIGNED: ${{ inputs.require_signed }}
+          LOGOSWORSHIP_KEYSTORE_BASE64: ${{ secrets.LOGOSWORSHIP_KEYSTORE_BASE64 }}
+          LOGOSWORSHIP_KEYSTORE_PASSWORD: ${{ secrets.LOGOSWORSHIP_KEYSTORE_PASSWORD }}
+          LOGOSWORSHIP_KEY_ALIAS: ${{ secrets.LOGOSWORSHIP_KEY_ALIAS }}
+          LOGOSWORSHIP_KEY_PASSWORD: ${{ secrets.LOGOSWORSHIP_KEY_PASSWORD }}
+        run: |
+          if [[ "$LOGOSWORSHIP_KEYSTORE_BASE64" =~ [^[:space:]] &&
+                "$LOGOSWORSHIP_KEYSTORE_PASSWORD" =~ [^[:space:]] &&
+                "$LOGOSWORSHIP_KEY_ALIAS" =~ [^[:space:]] &&
+                "$LOGOSWORSHIP_KEY_PASSWORD" =~ [^[:space:]] ]]; then
+            umask 077
+            keystore_path="$RUNNER_TEMP/logosworship-release.jks"
+            printf '%s' "$LOGOSWORSHIP_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+            printf 'signed=true\nkeystore_path=%s\n' "$keystore_path" >> "$GITHUB_OUTPUT"
+          else
+            printf 'signed=false\n' >> "$GITHUB_OUTPUT"
+            if [[ "$REQUIRE_SIGNED" == 'true' ]]; then
+              echo '::error::All four release signing secrets are required.'
+              exit 1
+            fi
+          fi
+
+      - name: Test update manifest generator
+        run: python3 -m unittest logosworship_app/tool/test_update_manifest.py
+
+      - name: Resolve dependencies
+        working-directory: logosworship_app
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze
+        working-directory: logosworship_app
+        run: flutter analyze
+
+      - name: Test
+        working-directory: logosworship_app
+        run: flutter test
+
+      - name: Build ARM64 release APK
+        working-directory: logosworship_app
+        env:
+          LOGOSWORSHIP_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          LOGOSWORSHIP_KEYSTORE_PASSWORD: ${{ secrets.LOGOSWORSHIP_KEYSTORE_PASSWORD }}
+          LOGOSWORSHIP_KEY_ALIAS: ${{ secrets.LOGOSWORSHIP_KEY_ALIAS }}
+          LOGOSWORSHIP_KEY_PASSWORD: ${{ secrets.LOGOSWORSHIP_KEY_PASSWORD }}
+        run: flutter build apk --release --target-platform android-arm64
+
+      - name: Remove temporary keystore
+        if: always()
+        shell: bash
+        run: rm -f -- "$RUNNER_TEMP/logosworship-release.jks"
+
+      - name: Verify signed APK
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          LOGOSWORSHIP_CERT_SHA256: ${{ secrets.LOGOSWORSHIP_CERT_SHA256 }}
+        run: bash logosworship_app/tool/verify_android_apk.sh logosworship_app/build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Upload signed APK
+        if: steps.signing.outputs.signed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: logosworship-signed-arm64
+          path: logosworship_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Verify unsigned APK
+        if: steps.signing.outputs.signed != 'true'
+        run: bash logosworship_app/tool/verify_android_apk.sh logosworship_app/build/app/outputs/flutter-apk/app-release.apk --allow-unsigned
+
+      - name: Upload unsigned APK
+        if: steps.signing.outputs.signed != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: logosworship-unsigned-arm64
+          path: logosworship_app/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  publish-update:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+    concurrency:
+      group: logosworship-publish-update
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: logosworship-signed-arm64
+          path: signed
+      - name: Publish signed APK and update metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          LOGOSWORSHIP_DRIVE_RCLONE_CONFIG: ${{ secrets.LOGOSWORSHIP_DRIVE_RCLONE_CONFIG }}
+          LOGOSWORSHIP_DRIVE_FOLDER: ${{ vars.LOGOSWORSHIP_DRIVE_FOLDER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$LOGOSWORSHIP_DRIVE_RCLONE_CONFIG" || -z "$LOGOSWORSHIP_DRIVE_FOLDER" ]]; then
+            echo '::error::Configure the LOGOSWORSHIP_DRIVE_RCLONE_CONFIG secret and LOGOSWORSHIP_DRIVE_FOLDER Actions variable before publishing.'
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          [[ "$(git rev-parse FETCH_HEAD)" == "$GITHUB_SHA" ]]
+          notes="$RUNNER_TEMP/release-notes.md"
+          python3 logosworship_app/tool/update_manifest.py --apk signed/app-release.apk --release-notes-out "$notes"
+          version="$(python3 -c 'import json; print(json.load(open("docs/update.json"))["versionName"])')"
+          tag="v$version"
+          asset="LogosWorship-$version.apk"
+          cp -- signed/app-release.apk "$RUNNER_TEMP/$asset"
+          config_dir="$RUNNER_TEMP/rclone"
+          install -d -m 700 "$config_dir"
+          trap 'rm -rf -- "$config_dir"' EXIT
+          printf '%s\n' "$LOGOSWORSHIP_DRIVE_RCLONE_CONFIG" > "$config_dir/rclone.conf"
+          chmod 600 "$config_dir/rclone.conf"
+          sudo apt-get update
+          sudo apt-get install --yes rclone
+          drive_path="${LOGOSWORSHIP_DRIVE_FOLDER%/}/$asset"
+          rclone --config "$config_dir/rclone.conf" copyto "$RUNNER_TEMP/$asset" "$drive_path" --drive-use-trash=false
+          drive_link="$(rclone --config "$config_dir/rclone.conf" link "$drive_path")"
+          drive_id="$(python3 -c 'import re,sys; m=re.search(r"/file/d/([^/?]+)",sys.argv[1]) or re.search(r"[?&]id=([^&]+)",sys.argv[1]); print(m.group(1) if m else "")' "$drive_link")"
+          if [[ -z "$drive_id" ]]; then
+            echo '::error::Google Drive did not return a share link for the uploaded APK.'
+            exit 1
+          fi
+          python3 - "$drive_id" <<'PY'
+          import json, sys
+          from pathlib import Path
+          path = Path('docs/update.json')
+          data = json.loads(path.read_text(encoding='utf-8'))
+          data['driveFileId'] = sys.argv[1]
+          path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+          PY
+          if gh release view "$tag" --json assets --jq '.assets[].name' > "$RUNNER_TEMP/release-assets"; then
+            if grep -Fxq "$asset" "$RUNNER_TEMP/release-assets"; then
+              previous="$(mktemp -d)"
+              gh release download "$tag" --pattern "$asset" --dir "$previous"
+              cmp -- "$previous/$asset" "$RUNNER_TEMP/$asset"
+            else
+              gh release upload "$tag" "$RUNNER_TEMP/$asset"
+            fi
+            gh release edit "$tag" --notes-file "$notes"
+          else
+            gh release create "$tag" "$RUNNER_TEMP/$asset" --target "$GITHUB_SHA" --title "LogosWorship $tag" --notes-file "$notes"
+          fi
+          git add -- docs/update.json
+          if ! git diff --cached --quiet; then
+            git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m "Update LogosWorship manifest [skip ci]" -m "Co-authored-by: OpenBot <335604065+openbotgit[bot]@users.noreply.github.com>"
+            git push origin HEAD:main
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/pages/builds" || echo "Pages build request skipped or already queued."
+          fi

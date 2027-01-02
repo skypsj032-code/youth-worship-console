@@ -1,6 +1,7 @@
 # 🎚️ LogosWorship 채널 믹서 설계 (MIXER DESIGN)
 
 > 대상: **LogosWorship (로고스 워십)** — Flutter + 네이티브 오디오/MIDI 엔진 본판 (ROADMAP Phase 2~3)
+> 상태: ⚠️ **웹 프로토타입은 개발 중단(동결)**되었으며, 모든 신규 개발·수정은 **Flutter 본판(`logosworship_app/`)**에서만 진행합니다.
 > 목적: 팀원이 온 악기만 뮤트하고, 예배 다이내믹을 원터치로 전환하며, 사람 손으로 연주하는 라이브 밴드의 감각을 유지하는 채널 믹서 설계.
 
 ## 1. 5개 고정 채널 버스 오디오 그래프
@@ -104,4 +105,4 @@ interface ChannelState {
 ## 관련 문서
 
 - [ROADMAP.md](../ROADMAP.md) — 제품 방향, 예배 흐름 중심 3대 핵심, 단계별 계획
-- [README.md](../README.md) — 현재 웹 프로토타입 사용법과 기능
+- [README.md](../README.md) — 개발 중단(동결)된 Phase 1 웹 프로토타입 기록(읽기 전용 로직 명세)

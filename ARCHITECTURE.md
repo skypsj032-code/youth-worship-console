@@ -1,5 +1,7 @@
 # 🏗️ 청년회 실시간 찬양 반주 앱 전체 아키텍처 & 개발 로드맵
 
+> ⚠️ **웹 버전 개발 중단(동결) 안내**: 이 문서는 초기 Phase 1 웹 프로토타입 기준의 구 아키텍처 기록이며, **웹 버전은 개발을 중단(동결)**했습니다. 현재 모든 신규 개발과 수정은 **Flutter 본판(`logosworship_app/`)**에서만 진행하며, 최신 제품 방향과 믹서 설계는 [ROADMAP.md](./ROADMAP.md)와 [docs/MIXER_DESIGN.md](./docs/MIXER_DESIGN.md)를 기준으로 삼습니다.
+
 ## 1. 시스템 아키텍처 (4-Layer)
 1. **UI / Live Conductor Layer (프론트엔드)**: 마디 타임라인, 구간 반복(A-B Loop), 키업/엔딩 예약 큐, 가사 동기화, 단축키 및 터치 패드
 2. **Sequencer & Transport Layer (정밀 박자 엔진)**: JS `setInterval` 대신 Web Audio 하드웨어 클락 기반(`Tone.Transport` / Lookahead Scheduler)으로 박자 밀림(Jitter) 제로화, 마디 경계(Bar Boundary) 이벤트에서 키업·구간 전환 실행
